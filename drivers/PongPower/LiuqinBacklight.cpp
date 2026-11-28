@@ -49,6 +49,7 @@ constexpr uint32_t kVoteBits = (1u << 6) | (1u << 7) | (1u << 8) | (1u << 9) | (
 constexpr uint32_t kMAhbCbcr = 0x27004, kSAhbCbcr = 0x27008, kSe1Cbcr = 0x27140;
 constexpr uint32_t kSe1Cmd = 0x27148, kSe1Cfg = 0x2714c, kSe1Dfsr = 0x2715c, kSe1PerfCfg = 0x27164;
 constexpr uint32_t kClockOff = 1u << 31;
+constexpr uint32_t kClockHwCtl = 1u << 1;
 constexpr unsigned kSdaPin = 4, kSclPin = 5;
 constexpr uint32_t kPinI2c = 3u | (1u << 2);                 // pull-up, function 1 (qup1), 2 mA
 constexpr uint32_t kGeniCgc = 0x28, kGeniOutput = 0x24, kGeniForceDefault = 0x20;
@@ -103,8 +104,15 @@ int clocks(Window &gcc) {
         for (int i = 0; i < 500 && (gcc.r(kSe1Cmd) & 1u); i++) IODelay(10);
         if (gcc.r(kSe1Cmd) & 1u) { IOLog("LiuqinBacklight: QUP0 SE1 clock does not take XO\n"); return -1; }
     }
+    // BRANCH_HALT_VOTED: QUP0 S_AHB (0x27008) runs under HWCG (HW_CTL bit1=1), so
+    // CLK_OFF stays set while idle (0x80000002 observed on liuqin, matching PongUsbPhy.h
+    // and Sheng AppleARMBacklight.cpp).
+    auto clockReady = [&](uint32_t reg) {
+        const uint32_t v = gcc.r(reg);
+        return !(v & kClockOff) || (v & kClockHwCtl);
+    };
     for (int i = 0; i < 100; i++) {
-        if (!((gcc.r(kMAhbCbcr) | gcc.r(kSAhbCbcr) | gcc.r(kSe1Cbcr)) & kClockOff)) return level;
+        if (clockReady(kMAhbCbcr) && clockReady(kSAhbCbcr) && clockReady(kSe1Cbcr)) return level;
         IOSleep(1);
     }
     IOLog("LiuqinBacklight: QUP0 SE1 clocks stay off %x %x %x\n", gcc.r(kMAhbCbcr), gcc.r(kSAhbCbcr), gcc.r(kSe1Cbcr));

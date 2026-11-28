@@ -171,7 +171,17 @@ gpio_output(unsigned pin, bool high, unsigned pull, unsigned ma)
 #define GCC_QUP0_SE4_PERF_M(l)  (gcc + 0x27540 + 4 * (l))
 #define GCC_QUP0_SE4_PERF_N(l)  (gcc + 0x27580 + 4 * (l))
 #define CLOCK_OFF               (1u << 31)
+#define CLOCK_HW_CTL            (1u << 1)
 #define XO_HZ                   19200000
+
+static bool
+clock_ready(vm_offset_t reg)
+{
+	uint32_t value = rd(reg);
+
+	/* QUP0 S_AHB (0x27008) runs under HWCG (bit1=1) and reports 0x80000002 while idle. */
+	return !(value & CLOCK_OFF) || (value & CLOCK_HW_CTL);
+}
 
 static uint32_t se_source_hz, se_clock_select, spi_hz;
 
@@ -240,7 +250,8 @@ clocks_on(uint32_t want_hz)
 	}
 	wr(GCC_VOTE, rd(GCC_VOTE) | VOTE_QUP0_SE4);
 	for (int i = 0; i < 1000; i++) {
-		if (!((rd(GCC_QUP0_M_AHB_CBCR) | rd(GCC_QUP0_S_AHB_CBCR) | rd(GCC_QUP0_SE4_CBCR)) & CLOCK_OFF)) {
+		if (clock_ready(GCC_QUP0_M_AHB_CBCR) && clock_ready(GCC_QUP0_S_AHB_CBCR) &&
+		    clock_ready(GCC_QUP0_SE4_CBCR)) {
 			return true;
 		}
 		sleep_us(10);
