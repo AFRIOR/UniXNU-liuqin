@@ -59,14 +59,19 @@ constexpr unsigned kPcsReady = 0x1a8;
 constexpr uint32_t kPcsReadyBit = 1U << 0;
 constexpr uint32_t kUfsStreamId = 0xe0;
 
-// GDSC: bit31 is PWR_ON, bit30 is SW_COLLAPSE. CBCR bit0 is CLK_OFF, so a gate
-// that is running reads zero there. The same page holds the block reset the
-// board description gives the controller (GCC_UFS_PHY_BCR, 0x87000); while it
-// is asserted the whole host window ignores writes.
+// GDSC (Linux gdsc.c): bit31 is PWR_ON, bit0 is SW_COLLAPSE (0 = enabled, 1 = collapsed).
+// CBCR (Linux clk-branch.h, matching PongAdrenoClocks.c / LiuqinTouch / LiuqinBacklight):
+// bit0 is BRANCH_ENABLE (1 = on), bit1 is HW_CTL (hardware clock gating), bit31 is CLK_OFF
+// (0 = running, 1 = halted), and bits30:28 == 0x2 is NOC FSM ON.
+// The same page holds the block reset GCC_UFS_PHY_BCR (0x87000 bit0).
 constexpr unsigned kGdscOffset = 0x004;
 constexpr uint32_t kGdscPowerOn = 1U << 31;
-constexpr uint32_t kGdscSwCollapse = 1U << 30;
-constexpr uint32_t kGateClockOff = 1U;
+constexpr uint32_t kGdscSwCollapse = 1U << 0;
+constexpr uint32_t kGateEnable = 1U << 0;
+constexpr uint32_t kGateHwCtl = 1U << 1;
+constexpr uint32_t kGateClockOff = 1U << 31;
+constexpr uint32_t kGateNocFsmMask = 0x70000000U;
+constexpr uint32_t kGateNocFsmOn = 0x20000000U;
 constexpr unsigned kBcrOffset = 0x000;
 constexpr uint32_t kBcrAsserted = 1U;
 
@@ -89,13 +94,11 @@ constexpr unsigned kUicArg3 = 0x9c;
 constexpr uint32_t kUicDone = 1U << 10;
 constexpr uint32_t kDmeLinkStartup = 0x16;
 
-// Interrupt status bit2 is UIC error; HCS bit3 says the UIC accepts a command.
-// A loader that tears UFS down leaves the UIC error latched while HCS keeps
-// reporting the device present, because nobody clears either on the way out.
+// Interrupt status bit2 is UIC error; HCS bit0 is DP, bit1 is UTRLRDY, bit3 is UCRDY.
 constexpr uint32_t kIsUicError = 1U << 2;
 constexpr uint32_t kHcsDevicePresent = 1U << 0;
+constexpr uint32_t kHcsUtrlReady = 1U << 1;
 constexpr uint32_t kHcsUicReady = 1U << 3;
-constexpr unsigned kUicErrorDataLink = 0x3c;
 constexpr unsigned kInterruptStatus = 0x20;
 
 enum ReportIndex : unsigned {
@@ -237,9 +240,17 @@ static void sampleClocks (uintptr_t gcc)
     pong_ufs_report[gate.report] = read32 (gcc, gate.offset);
 }
 
-// Same CBCR semantic as the gates below: bit0 is CLK_OFF, so clearing it turns
-// the reference clock on. gcc_ufs_0_clkref_en uses clk_branch2_ops with
-// halt_check BRANCH_HALT, so the bit coming back as zero is the whole proof.
+static bool gateRunning (uint32_t value)
+{
+  if (!(value & kGateEnable)) return false;
+  // Hardware-gated branches (such as AHB) can report CLK_OFF while idle; see
+  // ShengUfs GccUfs.h and PongAdrenoClocks.c.
+  if (value & kGateHwCtl) return true;
+  return !(value & kGateClockOff) || (value & kGateNocFsmMask) == kGateNocFsmOn;
+}
+
+// gcc_ufs_0_clkref_en (gcc-sm8450.c, 0x9c000): enable_mask is BIT(0) with
+// BRANCH_HALT_DELAY (no CLK_OFF bit). Leave it untouched when already enabled.
 static void bringUpReferenceClock (uintptr_t clkref)
 {
   if (!clkref) {
@@ -247,16 +258,13 @@ static void bringUpReferenceClock (uintptr_t clkref)
     return;
   }
   uint32_t value = read32 (clkref, kUfsClkrefOffset);
-  if (!(value & kGateClockOff)) {
-    IOLog ("PONG_UFS: reference clock already on %08x\n", value);
+  if (value & kGateEnable) {
+    IOLog ("PONG_UFS: reference clock already enabled %08x\n", value);
     return;
   }
-  write32 (clkref, kUfsClkrefOffset, value & ~kGateClockOff);
-  for (unsigned spin = 0; spin < 1000; ++spin) {
-    if (!(read32 (clkref, kUfsClkrefOffset) & kGateClockOff)) break;
-    IODelay (10);
-  }
-  IOLog ("PONG_UFS: reference clock CLK_OFF cleared %08x -> %08x\n",
+  write32 (clkref, kUfsClkrefOffset, value | kGateEnable);
+  IODelay (10);
+  IOLog ("PONG_UFS: reference clock enabled %08x -> %08x\n",
          value, read32 (clkref, kUfsClkrefOffset));
 }
 
@@ -280,10 +288,9 @@ static void releaseBlockReset (uintptr_t gcc)
   IOLog ("PONG_UFS: BCR was asserted %08x -> %08x\n", bcr, read32 (gcc, kBcrOffset));
 }
 
-// A loader that leaves UFS running hands over live clocks. One that tears the
-// controller down hands over the GDSC collapsed and CLK_OFF set on the gates
-// that feed the host -- which reads back as a window full of zeroes. Fix both
-// here, and judge the result on the re-read state, never on the handover state.
+// A loader that leaves UFS running hands over live clocks (CBCR bit0=1, bit31=0).
+// Preserve already-running gates untouched, and only enable gates whose ENABLE bit
+// is clear or whose CLK_OFF remains asserted.
 static void bringUpClocks (uintptr_t gcc, uintptr_t clkref)
 {
   // The PHY multiplies this reference into its own PLL; without it READY never
@@ -308,13 +315,13 @@ static void bringUpClocks (uintptr_t gcc, uintptr_t clkref)
 
   for (const auto &gate : kClockGates) {
     uint32_t value = read32 (gcc, gate.offset);
-    if (!(value & kGateClockOff)) continue;
-    write32 (gcc, gate.offset, value & ~kGateClockOff);
+    if (gateRunning (value)) continue;
+    write32 (gcc, gate.offset, value | kGateEnable);
     for (unsigned spin = 0; spin < 1000; ++spin) {
-      if (!(read32 (gcc, gate.offset) & kGateClockOff)) break;
+      if (gateRunning (read32 (gcc, gate.offset))) break;
       IODelay (10);
     }
-    IOLog ("PONG_UFS: clock %s CLK_OFF cleared %08x -> %08x\n",
+    IOLog ("PONG_UFS: clock %s enabled %08x -> %08x\n",
            gate.name, value, read32 (gcc, gate.offset));
   }
 
@@ -328,9 +335,9 @@ static bool clocksPowered ()
 
 static bool clockBusesRunning ()
 {
-  return !(pong_ufs_report[ReportAxi] & kGateClockOff) &&
-         !(pong_ufs_report[ReportAhb] & kGateClockOff) &&
-         !(pong_ufs_report[ReportAggregate] & kGateClockOff);
+  return gateRunning (pong_ufs_report[ReportAxi]) &&
+         gateRunning (pong_ufs_report[ReportAhb]) &&
+         gateRunning (pong_ufs_report[ReportAggregate]);
 }
 
 // ------------------------------------------------------------ controller ---
@@ -370,37 +377,31 @@ struct UfsHost {
     IOLog ("PONG_UFS: HCE %08x -> %08x hcs=%08x\n", before, hce, status);
   }
 
-  // A handover can leave the device marked present while the link is dead. The
-  // loader pulls the clocks and the block reset on its way out, the UniPro layer
-  // latches a data-link error, and HCS keeps reporting DP=1 because nothing
-  // clears it -- so presence alone is not proof that a command will ever reach
-  // the device. A latched UIC error is: clear it and bring the link up again
-  // instead of trusting the handover.
+  // Read-clear any stale UIC error codes (UECPA..UECDME are Clear-on-Read per
+  // JESD223) and clear a latched IS.UE bit. Preserve an already-live handover
+  // link (DP=1 && UTRLRDY=1): re-issuing DME_LINKSTARTUP on a live link tears
+  // down the speed/gear state the firmware established.
   void requestLink ()
   {
     if (!(hce & 1U)) return;
+    uint32_t uec[5];
+    for (unsigned i = 0; i < 5; ++i) uec[i] = read32 (base, 0x38 + i * 4);
     uint32_t latched = read32 (base, kInterruptStatus) & kIsUicError;
-    uint32_t dataLink = read32 (base, kUicErrorDataLink);
-    bool degraded = latched || dataLink;
-    if ((status & kHcsDevicePresent) && !degraded) return;
-    if (degraded) {
-      // IS.UE is re-latched by a live UIC error source. Clearing only the
-      // summary bit leaves UECDL (replay timeout) armed, so LINKSTARTUP
-      // fails and the controller keeps refusing the request doorbell.
-      // UECPA/UECDL/UECN/UECT/UECDME are write-one-to-clear; write back
-      // exactly what was read so no concurrent error is acknowledged.
-      for (unsigned offset = 0x38; offset <= 0x48; offset += 4)
-        write32 (base, offset, read32 (base, offset));
+    if (latched || uec[0] || uec[1] || uec[2] || uec[3] || uec[4]) {
       write32 (base, kInterruptStatus, kIsUicError);
+      IOLog ("PONG_UFS: cleared handover UIC status is=%08x pa=%08x dl=%08x net=%08x tr=%08x dme=%08x\n",
+             latched, uec[0], uec[1], uec[2], uec[3], uec[4]);
     }
+    status = read32 (base, 0x30);
+    interruptStatus = read32 (base, kInterruptStatus);
+    if ((status & kHcsDevicePresent) && (status & kHcsUtrlReady)) return;
     for (unsigned spin = 0; spin < 1000 && !(read32 (base, 0x30) & kHcsUicReady); ++spin)
       IODelay (10);
     uint32_t result = uicLinkStartup (base);
     for (unsigned spin = 0; spin < 1000 && !(read32 (base, 0x30) & kHcsDevicePresent); ++spin)
       IODelay (10);
-    IOLog ("PONG_UFS: DME_LINKSTARTUP(%s) result=%08x hcs=%08x dl=%08x->%08x ue=%08x\n",
-           degraded ? "recover" : "absent", result, read32 (base, 0x30),
-           dataLink, read32 (base, kUicErrorDataLink),
+    IOLog ("PONG_UFS: DME_LINKSTARTUP result=%08x hcs=%08x dl=%08x ue=%08x\n",
+           result, read32 (base, 0x30), read32 (base, 0x3c),
            read32 (base, kInterruptStatus) & kIsUicError);
     status = read32 (base, 0x30);
     interruptStatus = read32 (base, kInterruptStatus);
@@ -568,6 +569,8 @@ bool NativeUfs::start (IOService *provider)
     if (!host.base) return probeFailure ("host map failed");
     native_ufs_status = 3;
     host.sample ();
+    IOLog ("PONG_UFS: host before cap=%08x ver=%08x is=%08x hcs=%08x hce=%08x\n",
+           host.capability, host.version, host.interruptStatus, host.status, host.hce);
     host.enableController ();
     probePhy (mapPhysical (kUfsPhyPage, kUfsPhyBytes, phyMap));
     host.requestLink ();

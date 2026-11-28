@@ -49,9 +49,10 @@ static UfsHost gHost;
 static uint32_t gWifiUfsReady;
 static bool gTransportAttempted;
 enum : uint64_t {
-  // Pong LUN0 GPT entry "userdata", captured from this phone in recovery.
-  kPongUserdataFirst4k = 0x413248ULL,
-  kPongUserdataLast4k = 0x75a40eaULL,
+  // Liuqin LUN0 GPT entry "userdata" (board.toml [userdata], 0x2A1600..0x1D143FA,
+  // verified against stock gpt_both0.bin and fastboot partition-size:userdata).
+  kPongUserdataFirst4k = 0x2a1600ULL,
+  kPongUserdataLast4k = 0x1d143faULL,
   kRootLogicalBlock = 512,
 };
 struct RootDiskWindow {
@@ -181,52 +182,41 @@ static bool hostBringUp() {
     lease.held = pong_smmu_lease_lock();
     if (!lease.held) return transportFailure("Apps SMMU lease unavailable");
   }
-  // Keep the loader SMMU handover mapping exactly as it was left. The
-  // loader itself reads the whole GPT with SID e0 still bound to the
-  // firmware bank and the queue in physical passthrough. Re-pointing SID
-  // e0 at a freshly programmed bank is the one thing that working path
-  // never does, so leave the global SMMU table untouched and rely on the
-  // mapping firmware established.
-  IOLog ("PONG_UFS: SMMU handover mapping left untouched (no reprogram)\n");
-  // Read-only diagnostic: the previous SMMU snapshot was dead code
-  // (gHost.smmu/cb were never assigned), so SMMU was never truly ruled out.
-  // Report SID e0 routing: type 2 = physical passthrough, type 0 = translation.
-  // Never write SMR/S2CR here; shim reads the GPT under the handover map.
-  gHost.smmu = mapPhys(0x15000000, 0x200000, gHost.smmuMap);
-  if (gHost.smmu) {
-    uint32_t idr0 = read32(gHost.smmu, 0x20), idr1 = read32(gHost.smmu, 0x24);
-    unsigned groups = (idr0 & 255) < 120 ? (idr0 & 255) : 120;
-    unsigned pages = 1U << (((idr1 >> 28) & 7) + 1);
-    IOLog("PONG_UFS: SMMU diag idr0=%08x idr1=%08x groups=%u pages=%u\n",
-          idr0, idr1, groups, pages);
-    for (unsigned i = 0; i < groups; ++i) {
-      uint32_t smr = read32(gHost.smmu, 0x800 + 4 * i);
-      if (!(smr & 0x80000000U)) continue;
-      uint32_t mask = (smr >> 16) & 0x7fff;
-      if (((smr ^ 0xe0) & 0xffff & ~mask) != 0) continue;
-      uint32_t s2cr = read32(gHost.smmu, 0xc00 + 4 * i);
-      unsigned type = (s2cr >> 16) & 3, bank = s2cr & 255;
-      IOLog("PONG_UFS: SID e0 slot=%u smr=%08x s2cr=%08x type=%u bank=%u\n",
-            i, smr, s2cr, type, bank);
-      gHost.cb = gHost.smmu + (pages + bank) * 4096;
-    }
+  gRootDiagnostic.stage = "SMMU plan";
+  gHost.smmu = mapPhys(0x15000000, 0x100000, gHost.smmuMap);
+  if (!gHost.smmu) return transportFailure("SMMU map");
+  auto read = [](unsigned offset) { return read32(gHost.smmu, offset); };
+  UfsSmmuPlan plan = planUfsSmmu(0xe0, gHost.phys, kDmaBytes, read, 78, 120);
+  gRootDiagnostic.smmuId1 = read(0x24); gRootDiagnostic.smmuId2 = read(0x28);
+  gRootDiagnostic.smmuSlot = plan.slot; gRootDiagnostic.smr = plan.smr; gRootDiagnostic.s2cr = plan.s2cr;
+  unsigned rawBanks = gRootDiagnostic.smmuId1 & 255, rawGroups = read(0x20) & 255;
+  IOLog("PONG_UFS: SMMU id0=%08x id1=%08x id2=%08x HW banks=%u groups=%u effective banks=%u groups=%u\n",
+        read(0x20), gRootDiagnostic.smmuId1, gRootDiagnostic.smmuId2, rawBanks, rawGroups,
+        rawBanks < 78 ? rawBanks : 78, rawGroups < 120 ? rawGroups : 120);
+  if (plan.error) return transportFailure(plan.error);
+  if (plan.migrate && plan.previousBank < rawBanks) {
+    unsigned prevCb = (plan.pages + plan.previousBank) * 4096;
+    IOLog("PONG_UFS: SID e0 firmware-bank=%u prev sctlr=%08x cbar=%08x cba2r=%08x\n",
+          plan.previousBank, read(prevCb), read(0x1000 + 4 * plan.previousBank),
+          read(0x1800 + 4 * plan.previousBank));
   }
+  IOLog("PONG_UFS: SID e0 slot=%u firmware-bank=%u target-bank=%u action=%s\n",
+        plan.slot, plan.previousBank, plan.bank,
+        plan.migrate ? "migrate exact firmware mapping" : plan.reuse ? "reuse bypass" : "install exact mapping");
+  gHost.cb = gHost.smmu + (plan.pages + plan.bank) * 4096;
+  gRootDiagnostic.stage = "SMMU stream configuration";
+  why = configureUfsSmmu(plan, 0xe0, read, [](unsigned offset, uint32_t value) { write32(gHost.smmu, offset, value); });
+  gRootDiagnostic.smr = read(0x800 + 4 * plan.slot); gRootDiagnostic.s2cr = read(0xc00 + 4 * plan.slot);
+  gRootDiagnostic.cbar = read(0x1000 + 4 * plan.bank); gRootDiagnostic.cba2r = read(0x1800 + 4 * plan.bank);
+  gRootDiagnostic.sctlr = read32(gHost.cb, 0);
+  gRootDiagnostic.gfsrBefore = read(0x48);
+  gRootDiagnostic.fsrBefore = read32(gHost.cb, 0x58);
+  if (why) return transportFailure(why);
   } // Release before queue commands or storage readiness notifications.
   gRootDiagnostic.stage = "request list start";
   if (!hostStartQueue(&why)) return transportFailure(why);
-  // shim test_ufs probes with a COMMAND UPIU / TEST UNIT READY, never a NOP.
-  // Align the first command with the one path proven to read the whole GPT.
-  gRootDiagnostic.stage = "probe TUR (shim parity)";
-  uint32_t probeScsi = 0xffff;
-  bool probeOK = false;
-  for (unsigned attempt = 0; attempt < 3 && !gHost.poisoned; ++attempt) {
-    uint8_t probeTur[6] = {};
-    if (hostScsi(0, probeTur, sizeof(probeTur), false, 0, 200000, &probeScsi) == kIOReturnSuccess) {
-      probeOK = true;
-      break;
-    }
-  }
-  if (!probeOK) return transportFailure("probe TUR");
+  gRootDiagnostic.stage = "NOP OUT";
+  if (hostNop() != kIOReturnSuccess) return transportFailure("NOP OUT");
   uint32_t power = 0, scsi = 0;
   gRootDiagnostic.stage = "power mode query";
   if (hostQueryRead(3, 2, &power) != kIOReturnSuccess) return transportFailure("power mode query");

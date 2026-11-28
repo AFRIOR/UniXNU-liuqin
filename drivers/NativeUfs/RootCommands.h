@@ -79,14 +79,10 @@ static IOReturn hostSubmit (uint32_t direction, uint32_t dataBytes, uint32_t tim
   cacheCivac (gHost.virt, 64);
   cacheCivac (gHost.virt + kUcdOffset, kPrdtOffset + 16);
   if (dataBytes) cacheCivac (gHost.virt + kDataOffset, dataBytes);
-  // Clear the transfer-done bit and the latched UIC error (IS bit2). A
-  // handover leaves UE set; while it is latched the controller refuses to
-  // consume the request doorbell, so every command times out with DB=1.
-  // Clear every UIC error source before the IS summary bit: a latched
-  // source reasserts IS.UE at once and the controller refuses the
-  // doorbell. Write-one-to-clear, so write back exactly what was read.
+  // Read-clear any latched UIC error codes (UECPA..UECDME are Clear-on-Read per
+  // JESD223), then acknowledge transfer-done (bit0) and UIC error (bit2) in IS.
   for (unsigned offset = 0x38; offset <= 0x48; offset += 4)
-    hostWrite (offset, read32 (gHost.hc, offset));
+    (void)read32 (gHost.hc, offset);
   hostWrite (0x20, 1 | 4);
   HardwareTransferPort port;
   clock_interval_to_deadline (timeoutUs, kMicrosecondScale, &port.deadline);
@@ -168,7 +164,7 @@ static IOReturn hostResponseHeader (uint8_t type, uint8_t lun, uint8_t tag)
   return kIOReturnSuccess;
 }
 
-__attribute__((unused)) static IOReturn hostNop (void)
+static IOReturn hostNop (void)
 {
   if (!hostClearUcd ()) return kIOReturnNotReady;
   gHost.virt[kUcdOffset + 3] = 1;
