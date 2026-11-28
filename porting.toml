@@ -8,7 +8,7 @@ summary = "Xiaomi Pad 6 Pro (SM8475). Android (HyperOS 3, slot B) stays untouche
 
 [[area]]
 id = "configuration"
-status = "planned"
+status = "host-verified"
 components = ["ArmDTPlatform", "XnuPrelink", "DarwinBoot"]
 paths = ["board.toml", "feeds.toml", "configs/**", "patches/xnu/**", "dts/**", ".github/**"]
 inputs = [
@@ -43,7 +43,13 @@ limits = [
 next_action = [
   "Compile the carrier dtsi together with dts/liuqin.dts and compare every address and interrupt against the vendor DTB extracted from this unit.",
 ]
-evidence = []
+[[area.evidence]]
+kind = "host"
+reference = "board.toml"
+command = "./unixnu defconfig liuqin_defconfig -D ../UniXNU-liuqin && ./unixnu status -D ../UniXNU-liuqin && python3 scripts/porting-record.py check --device ../UniXNU-liuqin"
+revision = "0c0a12b9139698874e5bfc3d319cffa59f71f667"
+result = "defconfig exits 0 and writes out/liuqin/ipados-17.7.11-21H461/liuqin/.config; status exits 0 and resolves the arch, soc (sm8475 pinned at cd36e7097899), os and device layers with 61 patches in order and the five selected components; the record checker reports 13 structured areas."
+
 
 [[area]]
 id = "firmware"
