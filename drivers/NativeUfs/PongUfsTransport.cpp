@@ -194,12 +194,6 @@ static bool hostBringUp() {
         read(0x20), gRootDiagnostic.smmuId1, gRootDiagnostic.smmuId2, rawBanks, rawGroups,
         rawBanks < 78 ? rawBanks : 78, rawGroups < 120 ? rawGroups : 120);
   if (plan.error) return transportFailure(plan.error);
-  if (plan.migrate && plan.previousBank < rawBanks) {
-    unsigned prevCb = (plan.pages + plan.previousBank) * 4096;
-    IOLog("PONG_UFS: SID e0 firmware-bank=%u prev sctlr=%08x cbar=%08x cba2r=%08x\n",
-          plan.previousBank, read(prevCb), read(0x1000 + 4 * plan.previousBank),
-          read(0x1800 + 4 * plan.previousBank));
-  }
   IOLog("PONG_UFS: SID e0 slot=%u firmware-bank=%u target-bank=%u action=%s\n",
         plan.slot, plan.previousBank, plan.bank,
         plan.migrate ? "migrate exact firmware mapping" : plan.reuse ? "reuse bypass" : "install exact mapping");
