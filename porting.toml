@@ -121,7 +121,7 @@ evidence = []
 
 [[area]]
 id = "memory"
-status = "planned"
+status = "host-verified"
 components = []
 paths = ["dts/**", "scripts/gen-liuqin-memory.py"]
 inputs = [
@@ -140,14 +140,27 @@ procedure = [
 findings = [
   "The vendor uefiplat.cfg lists MaxMemoryRegions 74, DXE heap 0xF8000000 + 0x07c00000 and a kernel reservation at 0xA8000000 + 0x10000000.",
   "The 12 GB variant has no verified work: the only prior attempt is an unverified physmap padding patch that stopped in October 2026.",
+  "Compiling dts/liuqin.dts against the carrier's sm8475.dtsi first failed because the last memory bank's size 0x140000000 was written as one cell; dtc rejects a 32-bit element and silently truncates otherwise.",
+  "The vendor DTB carries 54 reserved-memory children including xbl_ramdump_region@a6b80000 and video_region@85700000, which confirms that the reference board's 0x85700000 is video on this board.",
 ]
 completion = [
   "All handoff regions are accounted for and each enabled DMA engine accesses its allocated range with the documented cache policy.",
   "vm_page_bootstrap reports a stable free and wired count across boots.",
 ]
-limits = ["The 12 GB variant is unsupported and the ADT memory size is still a placeholder."]
-next_action = ["Extract /sys/firmware/fdt from this unit and regenerate the descriptor set from it."]
-evidence = []
+limits = [
+  "The 12 GB variant is unsupported and the ADT memory size is still a placeholder.",
+  "Only the first memory bank has been compared against the vendor DTB; the remaining four still need an element-by-element check.",
+]
+next_action = [
+  "Extend the comparison to all five banks and to the full reserved-memory set, then regenerate the descriptor list from this unit's live FDT.",
+]
+[[area.evidence]]
+kind = "host"
+reference = "dts/liuqin.dts"
+command = "dtc -I dtb -O dts -o vendor.dts vendor-fdt.dtb && dtc -I dts -O dtb -o liuqin.dtb -i <carrier>/dts -i <device>/dts <device>/dts/liuqin.dts"
+revision = "27ed1f0e744031162e1e342577a753393a535bf7"
+result = "The vendor DTB from this unit decompiles to 34878 lines and reports the same GIC distributor (0x17100000 + 0x10000, redistributor 0x17180000 + 0x200000, stride 0x40000), the same 19.2 MHz timebase, the same UFS PHY at 0x1d80000 + 0x2000 and the same first memory bank 0x80000000 + 0x6a000000 as the carrier; dts/liuqin.dts now compiles to 4187 bytes with no errors after the 64-bit cell, missing tlmm node and bus reg-length fixes."
+
 
 [[area]]
 id = "storage"

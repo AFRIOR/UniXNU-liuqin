@@ -34,7 +34,7 @@
 		      <0x0 0xf1400000 0x0 0x0ec00000>,
 		      <0x8 0x00000000 0x0 0x39700000>,
 		      <0x8 0x39d00000 0x0 0x01e00000>,
-		      <0x8 0x40000000 0x0 0x140000000>;
+		      <0x8 0x40000000 0x1 0x40000000>;
 	};
 
 	reserved-memory {
@@ -81,47 +81,77 @@
 		};
 	};
 
-	// ============================================================ 背光
-	// 主线 DTS：&i2c1（sm8450.dtsi:1364 的 i2c@984000，QUPv3 wrapper0 第二个 SE）
-	// 地址 0x11；compatible 必须是 "kinetic,ktz8866"（ktz8866a 会因双芯片互锁一直 -EPROBE_DEFER）；
-	// 没有 clock-frequency，GENI 回落到 100 kHz。
-	// iovdd 走 pm8350c_l2；vsp/vsn 由 gpio66 / gpio53 的 GPIO regulator 供（不是面板轨）。
-	backlight: backlight@11 {
-		compatible = "kinetic,ktz8866";
-		reg = <0x11>;
-		enable-gpios = <&tlmm 6 0>;          // GPIO_ACTIVE_HIGH
-		current-num-sinks = <5>;
-		kinetic,current-ramp-delay-ms = <128>;
-		kinetic,led-enable-ramp-delay-ms = <1>;
-		kinetic,enable-lcd-bias;
-		// TODO(liuqin): ADT 里没有背光节点，UniXNU 侧驱动用固定总线/GPIO 号；
-		// 需要把 i2c1 的基址/中断与 GPIO6 写进板级电源/显示代码，而不是依赖本节点。
+	// ============================================================ GPIO 控制器
+	// 厂商 DTB（/soc/pinctrl@f000000）实测：compatible "qcom,cape-pinctrl"，
+	// reg 0xf000000 + 0x1000000，中断 GIC_SPI 208 电平高，2 cell 的 gpio 与 interrupt。
+	// 触控（gpio21）与背光使能（gpio6）都挂在这里。
+	tlmm: pinctrl@f000000 {
+		compatible = "qcom,cape-pinctrl";
+		reg = <0x0 0xf000000 0x0 0x1000000>;
+		interrupts = <0 0xd0 4>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+		qcom,gpios-reserved = <28 29 30 31 36 37 38 39>;
 	};
 
-	// ============================================================ 触控
-	// 主线 DTS：&spi4（spi@990000，QUP0 SE4）CS0，**9.6 MHz**（不是 8 MHz），
-	// IRQ gpio21（边沿上升），NT36532 flashless（每次启动主机下载面板镜像），无 reset 线。
-	// swrst 寄存器地址 0x1fb43e 是主线驱动必需项。
-	touchscreen@0 {
-		compatible = "novatek,NVT-ts-spi";
-		reg = <0>;
-		spi-max-frequency = <9600000>;
-		interrupt-parent = <&tlmm>;
-		interrupts = <21 2>;                 // IRQ_TYPE_EDGE_RISING
-		novatek,irq-gpio = <&tlmm 21 2>;
-		novatek,swrst-n8-addr = <0x1fb43e>;
-		novatek,pen-support;
-		// TODO(liuqin): 面板模组（CSOT m81_42_02_0b / Tianma）决定下载哪份固件，
-		// 由启动参数 liuqin_touch_fw 选择；固件路径与哈希见 proprietary-files.txt。
+	// ============================================================ 背光（挂在 i2c1 下）
+	// 厂商 DTB /soc/i2c@984000：compatible "qcom,i2c-geni"，reg 0x984000 + 0x4000，
+	// interrupts <0 0x25a 4>（GIC_SPI 602 电平高），1 个 address cell / 0 个 size cell。
+	// KTZ8866 在同一总线上地址 0x11；compatible 必须是 "kinetic,ktz8866"
+	// （ktz8866a 会因双芯片互锁一直 -EPROBE_DEFER）。iovdd 走 pm8350c_l2，
+	// vsp/vsn 由 gpio66 / gpio53 的 GPIO regulator 供（不是面板轨）。
+	i2c1: i2c@984000 {
+		compatible = "qcom,i2c-geni";
+		reg = <0x0 0x984000 0x0 0x4000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		interrupts = <0 0x25a 4>;
+
+		backlight: backlight@11 {
+			compatible = "kinetic,ktz8866";
+			reg = <0x11>;
+			enable-gpios = <&tlmm 6 0>;          // GPIO_ACTIVE_HIGH
+			current-num-sinks = <5>;
+			kinetic,current-ramp-delay-ms = <128>;
+			kinetic,led-enable-ramp-delay-ms = <1>;
+			kinetic,enable-lcd-bias;
+		};
+	};
+
+	// ============================================================ 触控（挂在 spi4 下）
+	// 厂商 DTB /soc/spi@990000：compatible "qcom,spi-geni"，reg 0x990000 + 0x4000，
+	// interrupts <0 0x25d 4>（GIC_SPI 605 电平高）。
+	// NT36532：CS0、**9.6 MHz**（不是 8 MHz）、IRQ gpio21 边沿上升、无 reset 线、
+	// flashless（每次启动主机下载面板镜像）、swrst 寄存器 0x1fb43e。
+	spi4: spi@990000 {
+		compatible = "qcom,spi-geni";
+		reg = <0x0 0x990000 0x0 0x4000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		interrupts = <0 0x25d 4>;
+
+		touchscreen@0 {
+			compatible = "novatek,NVT-ts-spi";
+			reg = <0>;
+			spi-max-frequency = <9600000>;
+			interrupt-parent = <&tlmm>;
+			interrupts = <21 2>;                 // IRQ_TYPE_EDGE_RISING
+			novatek,irq-gpio = <&tlmm 21 2>;
+			novatek,swrst-n8-addr = <0x1fb43e>;
+			novatek,pen-support;
+			// TODO(liuqin): 面板模组（CSOT m81_42_02_0b / Tianma）决定下载哪份固件，
+			// 由启动参数 liuqin_touch_fw 选择；固件路径与哈希见 proprietary-files.txt。
+		};
 	};
 
 	// ============================================================ 存储
-	// UFS 3.1：控制器 0x1d84000，PHY **0x1d80000**（SM8450 家族；0x1d87000 是 SM8550 的位置，
-	// 两个窗口在本机上都忽略写）。SMMU stream SID 0xe0，SPI 265。
-	ufs_mem_hc: ufshc@1d84000 {
-		status = "okay";
-		// 其余属性由 sm8475.dtsi 提供
-	};
+	// 控制器与 PHY 由 carrier 的 sm8475.dtsi 定义（ufshc@1d84000 reg 0x3000；
+	// phy@1d80000 reg 0x2000），两者与厂商 DTB 一致。
+	// 待办的 carrier 补丁：厂商的 ufshc 有**三个**寄存器窗口
+	// <0x1d84000 0x3000 0x1d88000 0x8000 0x1d90000 0x9000>，carrier 只写了第一个。
+	// SMMU stream SID 0xe0，SPI 265；PHY 在 0x1d80000（0x1d87000 是 SM8550 的位置）。
 
 	// ============================================================ 无线
 	// 主线 DTS：&pcie0 → &pcieport0 下 wifi@0（pci17cb,1103），9 路 PMU 供电；
