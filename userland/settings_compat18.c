@@ -285,6 +285,20 @@ static id icon_metal_context(void)
     });
     return context;
 }
+static CGImageRef scale_icon_cpu(CGImageRef input,size_t w,size_t h)
+{
+    CGColorSpaceRef cs=CGColorSpaceCreateDeviceRGB();
+    if(!cs)return NULL;
+    CGContextRef ctx=CGBitmapContextCreate(NULL,w,h,8,w*4,cs,
+        (uint32_t)kCGImageAlphaPremultipliedFirst|(uint32_t)kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(cs);
+    if(!ctx)return NULL;
+    CGContextSetInterpolationQuality(ctx,kCGInterpolationHigh);
+    CGContextDrawImage(ctx,CGRectMake(0,0,(CGFloat)w,(CGFloat)h),input);
+    CGImageRef out=CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    return out;
+}
 static CGImageRef scale_icon(CGImageRef input,double scale)
 {
     if(!input || !isfinite(scale) || scale<=0)return NULL;
@@ -293,15 +307,25 @@ static CGImageRef scale_icon(CGImageRef input,double scale)
     if(!iw || !ih || !isfinite(dw) || !isfinite(dh) || dw<0.5 || dh<0.5 || dw>4096 || dh>4096)return NULL;
     size_t w=(size_t)floor(dw+0.5),h=(size_t)floor(dh+0.5);
     if(w==iw && h==ih)return CGImageRetain(input);
-    id context=icon_metal_context();if(!context)return NULL;
-    id image=((id(*)(id,SEL,CGImageRef))objc_msgSend)((id)objc_lookUpClass("CIImage"),sel_registerName("imageWithCGImage:"),input);
-    if(!image)return NULL;
-    CGAffineTransform transform=CGAffineTransformMakeScale((double)w/iw,(double)h/ih);
-    image=((id(*)(id,SEL,CGAffineTransform))objc_msgSend)(image,sel_registerName("imageByApplyingTransform:"),transform);
-    CGImageRef result=((CGImageRef(*)(id,SEL,id,CGRect))objc_msgSend)(context,sel_registerName("createCGImage:fromRect:"),image,CGRectMake(0,0,w,h));
+    id context=icon_metal_context();
+    CGImageRef result=NULL;
+    bool used_cpu=false;
+    if(context) {
+        id image=((id(*)(id,SEL,CGImageRef))objc_msgSend)((id)objc_lookUpClass("CIImage"),sel_registerName("imageWithCGImage:"),input);
+        if(image) {
+            CGAffineTransform transform=CGAffineTransformMakeScale((double)w/iw,(double)h/ih);
+            image=((id(*)(id,SEL,CGAffineTransform))objc_msgSend)(image,sel_registerName("imageByApplyingTransform:"),transform);
+            result=((CGImageRef(*)(id,SEL,id,CGRect))objc_msgSend)(context,sel_registerName("createCGImage:fromRect:"),image,CGRectMake(0,0,w,h));
+        }
+    }
+    if(!result) {
+        result=scale_icon_cpu(input,w,h);
+        used_cpu=true;
+    }
     static unsigned reported;
     if(__atomic_fetch_add(&reported,1,__ATOMIC_RELAXED)<4) {
-        char text[144];snprintf(text,sizeof(text),"Metal icon bitmap %zux%zu -> %zux%zu result=%s",iw,ih,w,h,result?"image":"unavailable");record(text);
+        char text[144];snprintf(text,sizeof(text),"%s icon bitmap %zux%zu -> %zux%zu result=%s",
+            used_cpu?"CoreGraphics CPU":"Metal",iw,ih,w,h,result?"image":"unavailable");record(text);
     }
     return result;
 }

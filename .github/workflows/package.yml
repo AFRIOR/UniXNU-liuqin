@@ -939,6 +939,7 @@ jobs:
             --work-dir "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}" \
             --uefi uefi-liuqin \
             --board "${BOARD}" \
+            --cpus 8 \
             --abl-dtb "${RUNNER_TEMP}/stock/liuqin-cape.dtb" \
             --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID}" \
             --ufs-probe \

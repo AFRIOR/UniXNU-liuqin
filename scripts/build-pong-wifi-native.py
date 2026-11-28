@@ -36,6 +36,11 @@ def main():
   # wiring. Refuse a different DTS instead of silently using stale pins.
   for key,pin in (('wlan-enable-gpios',80),('reset-gpios',94),('clkreq-gpios',95),('wake-gpios',96),('xo-clk-gpios',204)):
    if fdt.cells(host,key)[1]!=pin:raise RuntimeError('Selected DTS needs a new Pong pin mapping: '+key)
+  wlan=next((v for v in nodes.values() if v.get('compatible')==b'qcom,cnss-qca6490\0'),None)
+  if wlan is not None and 'vdd-wlan-ipa-supply' not in wlan:
+   # Boards without an external vdd-wlan-ipa-supply (e.g. liuqin, where smpe3
+   # defaults to 300 mV) must not vote smpe3 to 2200 mV or PMR735A resets.
+   profile['rails']=[r for r in profile['rails'] if r.get('supply')!='vdd-wlan-ipa']
  header='struct PongWifiPhyEntry {unsigned off,value,delay;};\nstatic constexpr PongWifiPhyEntry kPongWifiPhy[]={\n'+''.join('{%d,%d,%d},\n'%tuple(e) for e in profile['pcie']['phy_sequence'])+'};\n'
  header+='struct PongWifiRail {const char *name;unsigned mv,maxMv,ppid,type,subtype;};\nstatic constexpr PongWifiRail kPongWifiRails[]={\n'
  for e in profile['rails']:

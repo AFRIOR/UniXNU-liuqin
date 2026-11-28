@@ -1122,18 +1122,23 @@ touch_thread(__unused void *parameter, __unused wait_result_t result)
 		uint64_t now = mach_absolute_time(), ns;
 
 		seen.polls++;
+		if ((seen.polls & 0x7fu) == 0) {
+			/* Keep EVENT_FW_STATUS cleared periodically so NT36532 does not enter its ~18 s stuck loop. */
+			(void)nvt_write8(NVT_EVENT_BUF + EVENT_FW_STATUS, 0);
+		}
 		if (nvt_read(NVT_EVENT_BUF, point, sizeof(point))) {
-			bool esd = true;
+			bool esd = true, stuck = true;
 
 			seen.reads++;
 			for (int i = 0; i < 6; i++) {
 				esd &= point[i] == 0x77;
+				stuck &= point[i] == 0xfd;
 			}
-			if (esd) {
-				/* the firmware's ESD/watchdog signature: it lost its image; download again */
+			if (esd || (stuck && (seen.polls & 0x3fu) == 0)) {
+				/* Firmware ESD/watchdog (0x77) or stuck scan loop (0xfd): download again. */
 				seen.recoveries++;
 				lift_all();
-				printf(TAG "firmware asks for recovery; downloading again\n");
+				printf(TAG "firmware asks for recovery (%#x); downloading again\n", point[0]);
 				if (image_download(firmware, firmware_size)) {
 					nvt_after_boot();
 				}

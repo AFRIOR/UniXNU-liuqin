@@ -427,6 +427,31 @@ def adapt_job18(job):
         if job.pop('_LimitLoadToDeviceTree', None) is not None:
             changes.append({'key': '_LimitLoadToDeviceTree',
                             'reason': 'Pong QCA6490 native transport replaces Apple WLAN node gating'})
+        services = job.setdefault('MachServices', {})
+        services['com.apple.wifi.manager'] = {'HideUntilCheckIn': True}
+        changes.append({'key': 'MachServices.com.apple.wifi.manager',
+                        'reason': 'expose native MobileWiFi MIG port only after wifid check-in'})
+    if job.get('Label') == 'com.apple.TextInput.kbd':
+        # Setup is skipped via pong_skip_setup=1, so setupexited never fires.
+        # Start the stock keyboard XPC provider at load so Settings/apps have a keyboard.
+        job['RunAtLoad'] = True
+        job.pop('Disabled', None)
+        changes.append({'key': 'RunAtLoad',
+                        'reason': 'start native TextInput keyboard daemon when Setup is skipped'})
+    if job.get('Label') == 'com.apple.bluetoothd':
+        job['_LimitLoadToDeviceTree'] = ['bluetooth', 'marconi-bt']
+        changes.append({'key': '_LimitLoadToDeviceTree',
+                        'reason': 'no native Bluetooth transport yet'})
+    if job.get('Label') == 'com.apple.mobile.softwareupdated':
+        job['Disabled'] = True
+        job.pop('KeepAlive', None)
+        job.pop('RunAtLoad', None)
+        changes.append({'key': 'Disabled',
+                        'reason': 'OTA softwareupdated unsupported and crashes at startup'})
+    if job.get('Label') in ('com.apple.lskdd', 'com.apple.fairplayd.A2', 'com.apple.wifip2pd'):
+        job['ThrottleInterval'] = max(int(job.get('ThrottleInterval', 0)), 60)
+        changes.append({'key': 'ThrottleInterval',
+                        'reason': 'throttle rapid exit retries on unsupported hardware'})
     if job.get('Label') == 'com.apple.audiomxd':
         # This restore ships audiomxd instead of mediaserverd. Select its
         # real service definitions on this non-Exclaves port. Keep nested

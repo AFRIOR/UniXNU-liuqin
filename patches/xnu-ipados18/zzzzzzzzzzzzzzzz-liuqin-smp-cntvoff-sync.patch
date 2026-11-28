@@ -1,0 +1,41 @@
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -2605,8 +2605,36 @@ _enable_virtual_timer(void)
+ 	uint64_t cntvctl = CNTV_CTL_EL0_ENABLE; /* One wants to use 32 bits, but "mrs" prefers it this way */
+ 
+ 	__builtin_arm_wsr64(KERNEL_CNTV_CTL_EL0, cntvctl);
+-#if !defined(PONG)
++#if defined(PONG)
++	/* Secondary cores booted via PSCI CPU_ON under Gunyah EL2 can inherit a
++	 * non-zero CNTVOFF_EL2 skew (~9 ms on SM8475 liuqin), causing cross-core
++	 * mach_absolute_time() to jump backwards. Calibrate each CPU's CNTVCT_EL0
++	 * against the shared CNTPCT_EL0 and compensate via cpu_timebase_offset. */
++	static int pong_cntvoff_inited;
++	static int64_t pong_cntvoff_base;
++	static int64_t pong_cntvoff_applied[MAX_CPUS];
++	cpu_data_t *cdp = getCpuDatap();
++	if (cdp && cdp->cpu_number >= 0 && cdp->cpu_number < MAX_CPUS) {
++		uint64_t p0, v0;
++		__asm__ volatile ("isb\n\tmrs %0, cntpct_el0\n\tmrs %1, cntvct_el0" : "=r"(p0), "=r"(v0));
++		int64_t d = (int64_t)(p0 - v0);
++		if (!__atomic_load_n(&pong_cntvoff_inited, __ATOMIC_ACQUIRE)) {
++			pong_cntvoff_base = d;
++			__atomic_store_n(&pong_cntvoff_inited, 1, __ATOMIC_RELEASE);
++		} else {
++			int64_t want = d - pong_cntvoff_base;
++			if (want > -16 && want < 16) {
++				want = 0;
++			}
++			int64_t prev = pong_cntvoff_applied[cdp->cpu_number];
++			if (want != prev) {
++				cdp->cpu_timebase_offset = (uint64_t)((int64_t)cdp->cpu_timebase_offset + (want - prev));
++				pong_cntvoff_applied[cdp->cpu_number] = want;
++			}
++		}
++	}
++#else
+ 	/* disable the physical timer as a precaution, as its registers reset to architecturally unknown values */
+ 	__builtin_arm_wsr64("CNTP_CTL_EL0", CNTP_CTL_EL0_IMASKED);
+ #endif
+ #if HAS_APPLE_GENERIC_TIMER
