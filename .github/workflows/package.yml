@@ -1,10 +1,13 @@
 name: package
 
-# The example's copy of the packaging action (docs/porting/packaging.md). Replace the
-# firmware repository below with this board's; the device name appears in the artifact
-# paths. The platform seed comes from the repository secret UNIXNU_UNIQUE_CHIP_ID and is
-# baked into the images, so the run's artifacts belong to one device alone: download
-# them, then delete the run. Run it in a fork of the device repository.
+# liuqin (Xiaomi Pad 6 Pro, SM8475) packaging action — docs/porting/packaging.md.
+#
+# The platform seed comes from the repository secret UNIXNU_UNIQUE_CHIP_ID (8 hex digits) and is
+# baked into the images, so a run's artifacts belong to one device alone: download them, then
+# delete the run. Run it in a fork of this repository.
+#
+# TODO(liuqin): uefi-liuqin does not exist yet. Until it does, point the firmware checkout at the
+# repository that carries liuqinPkg (WaipioPkg base) and keep the --uefi argument in sync.
 
 on:
   workflow_dispatch:
@@ -12,7 +15,9 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["17", "26", "27"]
+        # Only 17 is mapped in board.toml [package.defconfig]; 26 and 27 additionally need the
+        # arm64e profile work and an Adreno 730 ABI.
+        options: ["17"]
         default: "17"
 
 permissions:
@@ -38,12 +43,12 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v4
         with:
-          repository: REPLACE/uefi-example   # this board's firmware checkout
-          path: uefi-example
+          repository: REPLACE/uefi-liuqin   # TODO(liuqin): this board's firmware checkout
+          path: uefi-liuqin
           submodules: recursive   # the firmware volume builds from the checkout's submodules
       - name: tools
         run: |
-          brew install dtc llvm lld cmake mtools blacktop/tap/ipsw
+          brew install dtc llvm lld cmake mtools blacktop/tap/ipsw python@3.11
           # Fail fast, naming the tool, before forty minutes of build.
           ok=1
           for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
@@ -54,6 +59,14 @@ jobs:
             [ -f "/opt/homebrew/opt/llvm/bin/$t" ] || [ -f "/opt/homebrew/opt/lld/bin/$t" ] || { echo "missing tool: $t"; ok=0; }
           done
           [ "$ok" = 1 ]
+      - name: python
+        run: |
+          # unixnu refuses to run below 3.11 (tomllib and the CLI's own version gate).
+          py=$(command -v /opt/homebrew/bin/python3.11 || command -v python3)
+          "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+            || { echo "python 3.11+ required, found $($py -V)"; exit 1; }
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          "$py" -V
       - name: platform seed
         env:
           seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
@@ -67,15 +80,15 @@ jobs:
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: scripts/package.sh --os "${{ inputs.os }}" --uefi ../uefi-example
+        run: scripts/package.sh --os "${{ inputs.os }}" --uefi ../uefi-liuqin
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}
+          name: liuqin-images-${{ inputs.os }}
           retention-days: 1
           if-no-files-found: error
           path: |
-            UniXNU/out/example/*/*/boot/boot.img
-            UniXNU/out/example/*/*/payload/payload.img
-            UniXNU/out/example/*/*/kernel/kernel.macho
-            UniXNU/out/example/*/*/package.manifest.json
+            UniXNU/out/liuqin/*/*/boot/boot.img
+            UniXNU/out/liuqin/*/*/payload/payload.img
+            UniXNU/out/liuqin/*/*/kernel/kernel.macho
+            UniXNU/out/liuqin/*/*/package.manifest.json
