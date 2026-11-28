@@ -1,0 +1,21 @@
+# SM8475 共享 SoC 支持。选中理由见 porting.toml 的 configuration 区：
+# 它是三个候选里唯一在 dtsi 里同时给出 UFS 控制器 0x1d84000、UFS PHY 0x1d80000
+# 与 GIC 0x17100000/0x17180000 的，且带 native-smp-secondary / platform-power 两个补丁。
+[[source]]
+name = "sm8475"
+kind = "soc"
+git = "https://github.com/a77710178a/UniXNU-sm8475-common"
+commit = "cd36e709789940bb10479dd5e1b7420b54687992"
+
+# 本地开发时用（可选，优先级高于上面的 git 源）：
+# [[source]]
+# kind = "soc"
+# name = "sm8475"
+# local = "../soc-a77710178a"
+
+# 板级驱动待选定后再固定，例如：
+# [[source]]
+# name = "ShengUfs"
+# kind = "driver"
+# git = "https://github.com/UniXNU/ShengUfs"
+# commit = "<40 位 commit>"

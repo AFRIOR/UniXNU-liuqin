@@ -1,0 +1,27 @@
+# liuqin 专有固件清单
+# 格式参照官方：<目标路径> <来源> <sha256>
+# 文件放在设备仓库的 .cache/firmware，构建树只做链接，不复制进仓库。
+# 所有固件必须来自**本机** stock 固件包，禁止跨设备复制（校准与设备地址是逐台的）。
+
+# ---- WLAN：QCA6490 / WCN6855 ----
+# 板级校准（Xiaomi 定制，radio 报 qmi-chip-id 18、qmi-board-id 255）
+# TODO(liuqin): bdwlang.elf（ath11k 形式）由 merge-qcom-mdt.py 一类的工具从 bd_m81gf.elf 生成
+fw/wlan/bdwlang.elf        stock-images/bd_m81gf.elf       TODO_SHA256
+fw/wlan/bdwlan.elf         stock-images/bd_m81gf.elf       TODO_SHA256
+
+# ---- 蓝牙：WCN6855 ----
+fw/bt/*.bin                stock-images/btfw*.tlv            TODO_SHA256
+fw/bt/*.nvm                stock-images/btnv*.bin            TODO_SHA256
+
+# ---- GPU：Adreno 730 ----
+# TODO(liuqin): 必须从本机 stock 提取 a730 的 ZAP 与 GMU 固件（pong 的签名不同，sheng 的是 a740）
+fw/gpu/a730_zap.mbn        stock-images/a730_zap.*            TODO_SHA256
+fw/gpu/a730_gmu.bin        stock-images/a730_gmu.*            TODO_SHA256
+
+# ---- ADSP / 音频 ----
+# adsp.mbn 由 merge-qcom-mdt.py 从 stock 分裂形式重建（社区产物 23,708,072 B）
+fw/adsp/adsp.mbn           stock-images/adsp.*                TODO_SHA256
+
+# ---- 面板 / 触控 ----
+# NT36532 是 flashless：触控固件由主机在握手窗口内下载，随驱动包发布
+# TODO(liuqin): 记录固件来源与版本，并说明它是否可再分发

@@ -1,0 +1,85 @@
+schema_version = 2
+
+[board]
+name = "liuqin"
+soc = "SM8475"
+soc_source = "sm8475"
+os_profile = "ipados-17.7.11-21H461"
+description = "Xiaomi Pad 6 Pro (liuqin, SM8475): UniXNU device repository"
+kit = "liuqin"
+
+[components]
+# 只列已核对存在且与板无关的共享实现（components.toml 中均为零依赖）。
+# 存储 / 触控 / 显示 / 网络 / GPU 的实现待选定并验证后再加入：
+#   ShengUfs（需按 liuqin 的 PHY 0x1d80000 与 SID 0xe0 核对）
+#   ShengNovatekTouch（同族 NT36532，需去掉 reset 线、改 9.6 MHz 与 swrst 0x1fb43e）
+#   GopFramebuffer（固件点亮面板后交 framebuffer）
+#   Ath12kWifi 不适用（liuqin 是 WCN6855/ath11k）；Adreno740 不适用（liuqin 是 A730）
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "liuqin_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8475.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+[device_tree]
+source = "device:dts/liuqin.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+# TODO(liuqin): liuqinPkg 尚未建立；路线见仓库 README（WaipioPkg 底座 + 52 条 vendor INF 映射）。
+config = "liuqin"
+dsc = "Platforms/Xiaomi/liuqinPkg/liuqin.dsc"
+fd = "Build/liuqinPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+packages = ["{uefi}", "{uefi}/Platforms/Xiaomi", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
+
+[firmware.defines]
+DEVICE_MODEL = "liuqin"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "liuqin-research"
+
+[bootimg]
+dtb = "build/liuqin/liuqin.dtb"
+
+# ABL 没有 splash 节点会直接 DisableDisplay()；liuqin 的实测值见 porting.toml 的 firmware 区。
+[[bootimg.dtb_node]]
+path = "/reserved-memory/splash_region"
+props = [
+  { name = "label", type = "s", value = "cont_splash_region" },
+  { name = "reg", type = "x", value = ["0x0", "0xb8000000", "0x0", "0x2b00000"] },
+]
+
+[payload]
+volume = "LIQUNESP"
+size_mib = 96
+loader = "firmware"
+title = "UniXNU"
+dram_size = "0x80000000"
+timeout = 3
+kernel_args = ["-v", "serial=3", "debug=0x14e", "kt_fixed_zones=120", "cpus=1"]
+
+[payload.adt]
+chip_id = "207"
+owned_memory_size = "0x20000000"
+packed_data_ramdisk = true
+persistent_data = true
+unique_chip_id = "required"
+cpu_regs = "0,0x100,0,0x200,0,0x300,0,0x400,0,0x500,0,0x600,0,0x700"
+ipad_identity = true
+# 必填：缺失会让 FBSDisplayMode 逻辑尺寸无限大，SpringBoard 建主显示器前故意 trap。
+display_scale = 2
+
+[userdata]
+# 2026-11-28 实机建立的独立 unixnu 分区（Android 的 userdata 已缩到 96.967 GiB）。
+# 值来自 dual-boot/plan-a.py 与 gpt-edit.py 的实算，并在设备上读回校验。
+first_lba = 28177408
+last_lba = 61731832
+lba_bytes = 4096
+
+[package]
+unixnu = "../UniXNU"
+boot_partition_bytes = 100663296
+
+[package.defconfig]
+"ipados-17.7.11-21H461" = "liuqin_defconfig"

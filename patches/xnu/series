@@ -1,0 +1,13 @@
+# device:patches/xnu/series —— 设备级 XNU 补丁，按行顺序应用，# 为注释。
+# 相对路径从本文件所在目录解析。
+#
+# TODO(liuqin): 基线（hhyygg2009）自建了约 60 个设备补丁，其中包括：
+#   - zzz-liuqin-usb-debug*.patch（内核 USB CDC-ACM 调试口，68 KB）
+#   - offline-owner-*.patch / native-4k-*.patch / mockfs-*.patch
+#   - zzz-boot-progress.patch
+# 迁移时把它们逐条纳入并在此登记顺序；AMFI 相关改动（proc_process_signature）
+# 应优先整理成可评审的补丁而不是本地提交。
+#
+# 示例（占位，先保持空系列以便解析器通过）：
+# 0001-liuqin-ufs-phy-1d80000.patch
+# 0002-liuqin-amfi-execve-policy.patch

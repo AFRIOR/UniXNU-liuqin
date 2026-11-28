@@ -1,0 +1,26 @@
+# liuqin defconfig（草稿）
+# Linux defconfig 语法；每个 CONFIG_XNU_<NAME> 变成内核构建的 XNU_<NAME>。
+# TODO(liuqin): 与 board.toml 的 kernel.defconfig 保持一致，
+# 并确认实际构建没有用另一个文件（已知陷阱：liuqin_boot_defconfig）。
+
+CONFIG_XNU_ARM_DT_PLATFORM=y
+CONFIG_XNU_ARMCPU=y
+CONFIG_XNU_NATIVE_UFS=y
+CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
+CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
+
+# 根卷与 owner 链（TODO(liuqin): 填本机 APFS 卷 UUID）
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
+CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
+
+# 诊断
+CONFIG_XNU_BOOT_PROGRESS=y
+CONFIG_XNU_RAMOOPS_CONSOLE=y
+
+# trust cache：y / n 两个分支编译期互斥，见 porting.toml storage 区
+CONFIG_XNU_TRUST_CACHE_RUNTIME=n
+
+# 未启用（按 Phase 顺序打开）
+# CONFIG_XNU_ARMVIRT_PLATFORM is not set
+# CONFIG_XNU_ADRENO_PLATFORM is not set
+# CONFIG_XNU_QCA_BLUETOOTH is not set

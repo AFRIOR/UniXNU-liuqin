@@ -1,0 +1,149 @@
+// liuqin 板级设备树（UniXNU / ADT 输入）—— 依据本机已核实的主线 DTS 填写
+//
+// 数据来源：本工作区 `kernel-refs/sm8475-xiaomi-liuqin.dts`（你从 stock FDT 反编译并逐条核实的版本），
+// 每一项都在注释里标出它在主线 DTS 里的对应节点，便于回溯与复核。
+//
+// 作用：这是内核构建生成 `kernel.macho.adt` 的板级描述，**不是**打包进启动镜像的固件 DTB
+// （后者由 stock bootloader 的 DTB 提供，见 board.toml 的 bootimg.dtb_node）。
+//
+// 约定：
+//   * `soc:dts` 提供共享资源（sm8475.dtsi），本文件只写板级差异；
+//   * `TODO(liuqin)` 表示必须在本机实测或按 stock 节点补齐，禁止填猜测值；
+//   * 寄存器/GPIO 值一律来自主线 DTS，不要从别的设备抄。
+
+/dts-v1/;
+
+/include/ "sm8475.dtsi"          // TODO(liuqin): 随选定的 UniXNU-sm8475-common 落地
+
+/ {
+	model = "Xiaomi Pad 6 Pro";
+	compatible = "xiaomi,liuqin", "qcom,sm8475";
+
+	chosen {
+		// boot args 由 DarwinBoot 在运行时构建，不在此固定。
+		// 已知约束：cmdline ≤ 1000 B；display-scale 缺失会让 SpringBoard 故意 trap。
+	};
+
+	// ============================================================ 内存
+	// 8 GB 版：stock ABL 交接的 5 段（主线 DTS memory 节点 / 1696108518 实测一致）。
+	// 12 GB 版必须单独测量（社区唯一相关工作 boomoodxf 的 physmap padding 未验证）。
+	// 注意：dtc 会截断写成单个 cell 的 64-bit size —— 高地址段必须写成两个 cell。
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x0 0x6a000000>,
+		      <0x0 0xf1400000 0x0 0x0ec00000>,
+		      <0x8 0x00000000 0x0 0x39700000>,
+		      <0x8 0x39d00000 0x0 0x01e00000>,
+		      <0x8 0x40000000 0x0 0x140000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		// ADSP 固件区：liuqin 自己的地址。
+		// pong 的 0x85700000 在本机上是 video_region，不要照抄。
+		adsp_region: adsp@9fd00000 {
+			reg = <0x0 0x9fd00000 0x0 0x03100000>;
+			no-map;
+		};
+
+		// 内核 console / panic 落点（主线 DTS ramoops@a7000000；长 0x400000 = console 2M + pmsg 2M）
+		ramoops_region: ramoops@a7000000 {
+			compatible = "ramoops";
+			reg = <0x0 0xa7000000 0x0 0x00400000>;
+			// TODO(liuqin): record-size / console-size / pmsg-size 按 stock 节点补齐
+		};
+
+		// UEFI FD 窗口：0xA7000000 起 4 MiB 内取 0xA7100000 + 0x300000
+		uefi_fd_region: uefi-fd@a7100000 {
+			reg = <0x0 0xa7100000 0x0 0x00300000>;
+			no-map;
+		};
+
+		// ABL splash / Display Reserved（主线 DTS 与 uefiplat.cfg 一致）
+		// 缺这个节点 ABL 会直接 DisableDisplay() 关屏。
+		splash_region: splash@b8000000 {
+			reg = <0x0 0xb8000000 0x0 0x02b00000>;
+			no-map;
+		};
+
+		// xbl 相关（来自 1696108518 的 uefiplat.cfg 实测）
+		xbl_ramdump_region: xbl-ramdump@a6b80000 {
+			reg = <0x0 0xa6b80000 0x0 0x00280000>;
+			no-map;
+		};
+
+		xbl_sc_region: xbl-sc@a6e00000 {
+			reg = <0x0 0xa6e00000 0x0 0x00040000>;
+			no-map;
+		};
+	};
+
+	// ============================================================ 背光
+	// 主线 DTS：&i2c1（sm8450.dtsi:1364 的 i2c@984000，QUPv3 wrapper0 第二个 SE）
+	// 地址 0x11；compatible 必须是 "kinetic,ktz8866"（ktz8866a 会因双芯片互锁一直 -EPROBE_DEFER）；
+	// 没有 clock-frequency，GENI 回落到 100 kHz。
+	// iovdd 走 pm8350c_l2；vsp/vsn 由 gpio66 / gpio53 的 GPIO regulator 供（不是面板轨）。
+	backlight: backlight@11 {
+		compatible = "kinetic,ktz8866";
+		reg = <0x11>;
+		enable-gpios = <&tlmm 6 0>;          // GPIO_ACTIVE_HIGH
+		current-num-sinks = <5>;
+		kinetic,current-ramp-delay-ms = <128>;
+		kinetic,led-enable-ramp-delay-ms = <1>;
+		kinetic,enable-lcd-bias;
+		// TODO(liuqin): ADT 里没有背光节点，UniXNU 侧驱动用固定总线/GPIO 号；
+		// 需要把 i2c1 的基址/中断与 GPIO6 写进板级电源/显示代码，而不是依赖本节点。
+	};
+
+	// ============================================================ 触控
+	// 主线 DTS：&spi4（spi@990000，QUP0 SE4）CS0，**9.6 MHz**（不是 8 MHz），
+	// IRQ gpio21（边沿上升），NT36532 flashless（每次启动主机下载面板镜像），无 reset 线。
+	// swrst 寄存器地址 0x1fb43e 是主线驱动必需项。
+	touchscreen@0 {
+		compatible = "novatek,NVT-ts-spi";
+		reg = <0>;
+		spi-max-frequency = <9600000>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <21 2>;                 // IRQ_TYPE_EDGE_RISING
+		novatek,irq-gpio = <&tlmm 21 2>;
+		novatek,swrst-n8-addr = <0x1fb43e>;
+		novatek,pen-support;
+		// TODO(liuqin): 面板模组（CSOT m81_42_02_0b / Tianma）决定下载哪份固件，
+		// 由启动参数 liuqin_touch_fw 选择；固件路径与哈希见 proprietary-files.txt。
+	};
+
+	// ============================================================ 存储
+	// UFS 3.1：控制器 0x1d84000，PHY **0x1d80000**（SM8450 家族；0x1d87000 是 SM8550 的位置，
+	// 两个窗口在本机上都忽略写）。SMMU stream SID 0xe0，SPI 265。
+	ufs_mem_hc: ufshc@1d84000 {
+		status = "okay";
+		// 其余属性由 sm8475.dtsi 提供
+	};
+
+	// ============================================================ 无线
+	// 主线 DTS：&pcie0 → &pcieport0 下 wifi@0（pci17cb,1103），9 路 PMU 供电；
+	// &pcie0_phy：vdda-phy = pm8350_l5，vdda-pll = pm8350c_l10。
+	// GPIO：wlan-en 80、bt-en 81、sw-ctrl 82、reset 94、clkreq 95、wake 96、xo-clk 204。
+	// TODO(liuqin): pcie0 有 6 处与 pong 不同的寄存器（0x60/0x64、0x90/0x94/0x98、0xe3c），
+	// 必须按本机 stock 值写入板级代码，不要用 pong 的表。
+
+	// ============================================================ USB
+	// DWC3 OTG + QMP USB3/DP 复合 PHY + NXP eUSB2 中继（i2c 上 0x4f，reset = pm8350c gpio7）
+	// + FSA4480 SBU/AUX mux（i2c@994000 上 0x42）+ PMIC-Glink UCSI 角色切换。
+	// DP Alt Mode 走 mdss_dp0，与 USB3 共用 usb_1_qmpphy。
+	// 调试口常量（SM8475 与 SM8550 不同）：GCC 块 0x149000、cfg_noc halt +0x84、
+	// aggre halt +0x88、USB stream ID 0x00。见 HARDWARE.md §10。
+
+	// ============================================================ 按键
+	// 音量上 = PM8350 GPIO6（PPID 0x18d）；音量下与电源在 PON。
+	// 主线 DTS：&pm8350_gpios 的 vol_up_n（gpio6, input, bias-pull-up）。
+
+	// ============================================================ 显示
+	// 面板 NT36532 TDDI（CSOT m81_42_02_0b），1800×2880，双 DSI 绑定（dual-dsi-mode /
+	// master-dsi / sync-dual-dsi），DSC 1.1（450×20 slice），8bpc，120 Hz，video mode。
+	// GOP framebuffer 0xB8000000，stride 7200，32bpp，framebuffer 在 DarwinBoot 加载窗口之外。
+	// ADT 侧必填 display_scale（1800×2880 + 2 倍缩放 → 900×1440 逻辑坐标）。
+};
