@@ -464,10 +464,10 @@ bool PongUfsBlock::start(IOService *provider) {
   if (hostRead4k(0, window.baseByte / 4096, 1, bounce) != kIOReturnSuccess)
     return transportFailure("first root read");
   const bool expected = !memcmp(bounce + window.signatureOffset, window.signature, strlen(window.signature));
-  // New restores publish a raw APFS OS container, while older OS inputs use
-  // a GPT disk. Both are actual media formats handled by IOStorage/APFS.
-  const bool rawApfsRoot = !strcmp(window.name, "OS") && !memcmp(bounce + 32, "NXSB", 4) &&
-    OSReadLittleInt32(bounce, 36) == 4096;
+  // New restores and CI-built Data images publish a raw APFS container (-layout NONE),
+  // while older inputs use a GPT disk. Both are actual media formats handled by IOStorage/APFS.
+  const bool rawApfsRoot = (!strcmp(window.name, "OS") || !strcmp(window.name, "Data")) &&
+    !memcmp(bounce + 32, "NXSB", 4) && OSReadLittleInt32(bounce, 36) == 4096;
   if (!expected && !rawApfsRoot) {
     // Invalid filesystem contents belong to this window, not to the shared
     // UFS controller. Do not invalidate already published OS/SystemOS disks.

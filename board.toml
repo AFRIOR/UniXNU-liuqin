@@ -152,6 +152,7 @@ kernel_args = [
   "pong_wifi=1",
   "pong_audio=0",
   "pong_ufs_readwrite=1",
+  "launchd_unsecure_cache=1",
   "ignition_level=1",
   "dyld_flags=0x8",
   "launchd_rd=md0",
