@@ -43,7 +43,7 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v4
         with:
-          repository: REPLACE/uefi-liuqin   # TODO(liuqin): this board's firmware checkout
+          repository: AFRIOR/uefi-liuqin   # TODO(liuqin): this board's firmware checkout
           path: uefi-liuqin
           submodules: recursive   # the firmware volume builds from the checkout's submodules
       - name: tools
