@@ -710,25 +710,6 @@
         0,
         1
       ]
-    },
-    {
-      "supply": "vdd-wlan-ipa",
-      "resource": "smpe3",
-      "regulator": "pmr735a_s3",
-      "request": [
-        2200000,
-        2200000,
-        0,
-        0,
-        0
-      ],
-      "physical": {
-        "spmi_slave": 4,
-        "peripheral": 161,
-        "type": 3,
-        "subtype": 10,
-        "source": "Pong REC SPMI observer/regmap, audit-services68/rec-pmic-regulator-types.txt and rec-pmic-rails.txt; AON request observed in rec-aon-request.txt"
-      }
     }
   ],
   "nv_mac_required": true,
