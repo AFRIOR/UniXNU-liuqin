@@ -109,9 +109,10 @@ jobs:
                   cp -f "$f" "$dest"
                 fi
                 7z t -p"${ARTIFACT_PASSWORD}" "$dest" > /dev/null
-                # A 832-byte "recompressed" 5 GiB part must never be published.
+                # A 832-byte "recompressed" 5 GiB part must never be published
+                # (an all-zero Data tail legitimately compresses to ~760 KiB).
                 if [ "$size" -gt $((1024*1024)) ] \
-                   && [ "$(stat -c %s "$dest")" -lt $((1024*1024)) ]; then
+                   && [ "$(stat -c %s "$dest")" -lt 4096 ]; then
                   echo "${name}: ${size} B became $(stat -c %s "$dest") B"
                   exit 1
                 fi
