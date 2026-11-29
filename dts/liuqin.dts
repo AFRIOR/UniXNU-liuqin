@@ -28,13 +28,12 @@
 	// 8 GB 版：stock ABL 交接的 5 段（主线 DTS memory 节点 / 1696108518 实测一致）。
 	// 12 GB 版必须单独测量（社区唯一相关工作 boomoodxf 的 physmap padding 未验证）。
 	// 注意：dtc 会截断写成单个 cell 的 64-bit size —— 高地址段必须写成两个 cell。
+	// ADT 只接受单一连续 DRAM 区间（unixnu/devicetree.py: generate 检查
+	// len(memory)==1 且 len(registers)==1），且必须与 board.toml 的 payload.dram_size 相等。
+	// bring-up 先给 2 GiB（低段连续），其余内存段等 XNU 能起来后再扩。
 	memory@80000000 {
 		device_type = "memory";
-		reg = <0x0 0x80000000 0x0 0x6a000000>,
-		      <0x0 0xf1400000 0x0 0x0ec00000>,
-		      <0x8 0x00000000 0x0 0x39700000>,
-		      <0x8 0x39d00000 0x0 0x01e00000>,
-		      <0x8 0x40000000 0x1 0x40000000>;
+		reg = <0x0 0x80000000 0x0 0x80000000>;
 	};
 
 	reserved-memory {
