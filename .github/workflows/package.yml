@@ -935,6 +935,41 @@ jobs:
           #              the pong,* properties the kernel reads from /arm-io.
           #   container  Android boot v4 with an empty kernel slot and the payload
           #              in the PONGFAT1 envelope PongBootMemoryDxe publishes.
+          # Patch the prelinked kernel and payload image for liuqin 8-core boot:
+          #   1. Disable AppleARMCPU matching (<string>cpu</string> -> <string>xpu</string>)
+          #      so PongArmCpu claims the 8-core cluster without stalling at boot.
+          #   2. Set UEFI boot menu timeout = 0 for immediate auto-boot.
+          python3 - "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}" <<'PY'
+          import sys
+          from pathlib import Path
+
+          work = Path(sys.argv[1])
+          old_cpu = (b'<key>AppleARMCPU</key><dict><key>IOClass</key>'
+                     b'<string>AppleARMCPU</string><key>IOProviderClass</key>'
+                     b'<string>IOPlatformDevice</string><key>IONameMatch</key>'
+                     b'<string>cpu</string>')
+          new_cpu = old_cpu[:-len(b'<string>cpu</string>')] + b'<string>xpu</string>'
+          assert len(old_cpu) == len(new_cpu)
+
+          for rel in ('kernel/kernel.macho', 'payload/payload.img'):
+              p = work / rel
+              b = p.read_bytes()
+              n = b.count(old_cpu)
+              if n != 1:
+                  raise SystemExit(f'{rel}: expected 1 AppleARMCPU cpu match, found {n}')
+              p.write_bytes(b.replace(old_cpu, new_cpu, 1))
+              print(f'patched AppleARMCPU cpu->xpu in {rel}')
+
+          payload = work / 'payload/payload.img'
+          pb = payload.read_bytes()
+          old_to = b'[boot]\ntimeout = 3\n'
+          new_to = b'[boot]\ntimeout = 0\n'
+          n_to = pb.count(old_to)
+          if n_to != 1:
+              raise SystemExit(f'payload.img: expected 1 unixnu.toml timeout=3, found {n_to}')
+          payload.write_bytes(pb.replace(old_to, new_to, 1))
+          print('patched unixnu.toml timeout=0 in payload/payload.img')
+          PY
           python3 device/scripts/finalize-pong-adt.py \
             --work-dir "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}" \
             --uefi uefi-liuqin \

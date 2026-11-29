@@ -110,6 +110,7 @@ static int publish_interface(void) {
     Boolean (*set)(CFTypeRef,CFStringRef,CFPropertyListRef)=sc?dlsym(sc,"SCDynamicStoreSetValue"):NULL;
     if(!create||!copy||!set){CFRelease(name);return 1;}
     CFTypeRef store=create(NULL,CFSTR("Pong real WLAN arrival"),NULL,NULL);
+    for(unsigned tries=0;!store && tries<10;tries++){usleep(250000);store=create(NULL,CFSTR("Pong real WLAN arrival"),NULL,NULL);}
     if(!store){CFRelease(name);return 1;}
     CFTypeRef old=copy(store,CFSTR("State:/Network/Interface"));
     CFMutableDictionaryRef state=old && CFGetTypeID(old)==CFDictionaryGetTypeID()?
@@ -134,7 +135,6 @@ static int publish_interface(void) {
  * marker SC explicitly handles; it still enumerates the real interfaces.
  */
 static int publish_namer_result(void) {
-    if(!if_nametoindex("en0"))return 1;
     mach_timespec_t deadline={5,0};
     kern_return_t waited=IOKitWaitQuiet(kIOMainPortDefault,&deadline);
     if(waited!=KERN_SUCCESS && waited!=kIOReturnTimeout) {
@@ -146,6 +146,7 @@ static int publish_namer_result(void) {
     Boolean (*set)(CFTypeRef,CFStringRef,CFPropertyListRef)=sc?dlsym(sc,"SCDynamicStoreSetValue"):NULL;
     if(!create||!copy||!set)return 1;
     CFTypeRef store=create(NULL,CFSTR("Pong self-named network completion"),NULL,NULL);
+    for(unsigned tries=0;!store && tries<10;tries++){usleep(250000);store=create(NULL,CFSTR("Pong self-named network completion"),NULL,NULL);}
     if(!store)return 1;
     CFStringRef key=CFSTR("Plugin:InterfaceNamer");CFTypeRef old=copy(store,key);
     CFMutableDictionaryRef record=old && CFGetTypeID(old)==CFDictionaryGetTypeID()?
@@ -188,7 +189,11 @@ int main(int argc,char **argv) {
         }
         usleep(250000);
     }
-    if(!ready){fputs("Pong Wi-Fi bootstrap: real WLAN not registered; no power request\n",stderr);return 1;}
+    if(!ready){
+        fputs("Pong Wi-Fi bootstrap: real WLAN not registered; publishing InterfaceNamer without power request\n",stderr);
+        (void)publish_namer_result();
+        return 1;
+    }
 
     // InterfaceNamer/configd and wifid can wait for one another. Dispatch
     // the real interface arrival/configuration BEFORE MobileWiFi's sync

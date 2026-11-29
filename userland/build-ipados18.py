@@ -452,6 +452,10 @@ def adapt_job18(job):
         job['ThrottleInterval'] = max(int(job.get('ThrottleInterval', 0)), 60)
         changes.append({'key': 'ThrottleInterval',
                         'reason': 'throttle rapid exit retries on unsupported hardware'})
+    if job.get('Label') == 'com.apple.spaceattributiond' and 'KeepAlive' in job:
+        job.pop('KeepAlive')
+        changes.append({'key': 'KeepAlive',
+                        'reason': 'retain on-demand service; do not restart successful exits'})
     if job.get('Label') == 'com.apple.audiomxd':
         # This restore ships audiomxd instead of mediaserverd. Select its
         # real service definitions on this non-Exclaves port. Keep nested
@@ -564,6 +568,25 @@ def jobs(root, cryptex, overlay, out, app_cryptex=None):
             # All selected definitions use this real canonical directory,
             # including launch angels. No /pong symlink changes cache keys.
             cached_jobs['/System/Library/LaunchDaemons/' + f.name] = job
+    # services107: wifid checks in com.apple.wifi.manager and then blocks in
+    # SCNetworkInterfaceCopyAll -> __wait_for_IOKit_to_quiesce until
+    # Plugin:InterfaceNamer publishes *QUIET*/*TIMEOUT*. Without this helper,
+    # SpringBoard synchronously deadlocks in wifi_manager_open() before its
+    # first frame (white screen after Apple logo).
+    wifi_label = 'dev.unixnu.pong.wifi-bootstrap'
+    wifi_path = '/System/Library/LaunchDaemons/' + wifi_label + '.plist'
+    wifi_job = dict(
+        Label=wifi_label,
+        ProgramArguments=['/pong/wifi-bootstrap'],
+        UserName='root',
+        RunAtLoad=True,
+        LaunchOnlyOnce=True,
+        ProcessType='Background',
+        StandardOutPath='/private/var/logs/pong-wifi-bootstrap.log',
+        StandardErrorPath='/private/var/logs/pong-wifi-bootstrap.log',
+    )
+    put_plist(dest / (wifi_label + '.plist'), wifi_job)
+    cached_jobs[wifi_path] = wifi_job
     cache['LaunchDaemons'] = cached_jobs
     # Retain the matching 18.x extension/bundle/tree schema and feature gates.
     # The restore policy reads this local cache directly; no stale stock
@@ -987,6 +1010,26 @@ def compile_sileo_registration(out, developer):
     return target
 
 
+def compile_wifi_bootstrap(out, developer):
+    env = dict(os.environ, DEVELOPER_DIR=str(developer))
+    target = out / 'wifi-bootstrap'
+    run(['xcrun', '--sdk', 'iphoneos', 'clang', '-target', 'arm64-apple-ios18.0', '-Os',
+         '-Wall', '-Wextra', '-Werror', '-Wl,-no_fixup_chains',
+         '-framework', 'CoreFoundation', '-framework', 'IOKit',
+         PROJECT / 'userland/wifi-bootstrap.c', '-o', target], env=env)
+    ent = out / 'wifi-bootstrap-entitlements.plist'
+    ent.write_bytes(plistlib.dumps({
+        'platform-application': True,
+        'com.apple.private.security.no-container': True,
+        'com.apple.wifi.manager-access': True,
+        'com.apple.private.corewifi.internal': True,
+        'com.apple.SystemConfiguration.SCPreferences-write-access': ['preferences.plist'],
+        'com.apple.SystemConfiguration.SCDynamicStore-write-access': True,
+    }, fmt=plistlib.FMT_XML))
+    run(['codesign', '--force', '--sign', '-', '--pagesize', '4096', '--entitlements', ent, target])
+    return target
+
+
 def compile_audio_route(out, developer):
     env=dict(os.environ,DEVELOPER_DIR=str(developer))
     target=out/'audio-route'
@@ -1068,6 +1111,7 @@ def helper(a):
     audio_plugin = compile_audio(out, a.developer)
     compile_sileo_registration(out, a.developer)
     compile_audio_route(out, a.developer)
+    compile_wifi_bootstrap(out, a.developer)
     preference_seed = out / 'var-seed/mobile/Library/Preferences'
     preference_seed.mkdir(parents=True, exist_ok=True)
     for name in ('com.apple.purplebuddy.plist', 'com.apple.purplebuddy.notbackedup.plist',
@@ -1106,8 +1150,10 @@ def prepare(a):
     dump(out / 'phone-artwork.json', phone_wallpaper_resources(root, overlay))
     seed = data_seed(a.os_image, root, overlay, out)
     ui=compile_ui(out,a.developer)
+    wifi_bootstrap=compile_wifi_bootstrap(out,a.developer)
     shutil.copyfile(overlay/'sbin/launchd',overlay/'pong/init')
     shutil.copyfile(ui,overlay/'pong/libpong-ui18.dylib')
+    shutil.copyfile(wifi_bootstrap,overlay/'pong/wifi-bootstrap')
     data=out/'data-root/pong';data.mkdir(exist_ok=True)
     shutil.copyfile(ui,data/'libpong-ui.dylib')
     shutil.copyfile(overlay/'sbin/launchd',data/'init')
@@ -1231,7 +1277,7 @@ def apply(a):
             paths = [base] + list(base.rglob('*')) if base.is_dir() else [base]
             for p in paths:
                 os.chown(p, 0, 0, follow_symlinks=False)
-        for rel in ('pong/init', 'pong/libpong-ui18.dylib', 'sbin/launchd'):
+        for rel in ('pong/init', 'pong/libpong-ui18.dylib', 'pong/wifi-bootstrap', 'sbin/launchd'):
             os.chmod(root / rel, 0o755)
         link = root / 'System/Cryptexes/OS'
         original_link = os.readlink(link) if link.is_symlink() else None
