@@ -13,3 +13,4 @@ zzzzzzzzzzzzz-liuqin-native-sha2.patch
 zzzzzzzzzzzzzz-liuqin-prng-fallback.patch
 zzzzzzzzzzzzzzz-liuqin-crypto-random-fallback.patch
 zzzzzzzzzzzzzzzz-liuqin-smp-cntvoff-sync.patch
+zzzzzzzzzzzzzzzzz-liuqin-boot-overlay.patch

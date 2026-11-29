@@ -816,6 +816,30 @@ jobs:
           UNIXNU_SHARED_XNU_BUILD: '0'
         run: |
           set -euo pipefail
+          # Compile the two small userland helpers (wifi-bootstrap + libpong-ui18.dylib,
+          # ~220 KiB total) into a generated header so the boot-only kernel can stage them
+          # onto an already-flashed OS volume before /pong/init runs without re-flashing userdata.
+          python3 - <<'PY'
+          import importlib.util, subprocess
+          from pathlib import Path
+
+          dev = Path(subprocess.check_output(['xcode-select', '-p'], text=True).strip())
+          spec = importlib.util.spec_from_file_location('build_ipados18', Path('userland/build-ipados18.py'))
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          out = Path('/tmp/liuqin-boot-overlay')
+          out.mkdir(parents=True, exist_ok=True)
+          wb = mod.compile_wifi_bootstrap(out, dev).read_bytes()
+          ui = mod.compile_ui(out, dev).read_bytes()
+          def fmt(name, data):
+              rows = [','.join(str(b) for b in data[i:i+24]) for i in range(0, len(data), 24)]
+              return f'static const uint8_t {name}[{len(data)}] = {{\n' + ',\n'.join(rows) + '\n};\n'
+          hdr = Path('drivers/PongPower/PongBootOverlayData.h')
+          hdr.write_text('/* Generated during CI package job; do not commit. */\n' +
+                         fmt('kPongOverlayWifiBootstrap', wb) +
+                         fmt('kPongOverlayUiDylib', ui))
+          print(f'generated {hdr}: wifi-bootstrap={len(wb)} B, libpong-ui18.dylib={len(ui)} B')
+          PY
           # macos-15-intel has 4 vCPUs; -j 3 left one of them idle for the whole
           # compile. Ask the machine instead of guessing, and say so in the log.
           jobs="$(sysctl -n hw.ncpu)"
