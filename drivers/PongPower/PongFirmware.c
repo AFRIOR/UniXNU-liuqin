@@ -23,32 +23,40 @@ int sheng_fw_read(void *handle,uint64_t offset,void *to,size_t length) {
  return rc?rc:resid?EIO:0;
 }
 void sheng_fw_close(void *handle) {if(handle)vnode_close((vnode_t)handle,FREAD,vfs_context_kernel());}
+int pong_boot_overlay_active=0;
 #if __has_include("PongBootOverlayData.h")
 #include "PongBootOverlayData.h"
-static void pong_write_overlay_file(const char *path,const uint8_t *data,size_t len) {
+static int pong_write_overlay_file(const char *path,const uint8_t *data,size_t len) {
  vfs_context_t ctx=vfs_context_kernel();vnode_t vp=NULLVP;
  int rc=vnode_open(path,FWRITE|O_CREAT|O_TRUNC,0755,0,&vp,ctx);
- if(rc){IOLog("PongOverlay: open %s failed rc=%d\n",path,rc);return;}
+ if(rc){IOLog("PongOverlay: open %s failed rc=%d\n",path,rc);return rc;}
  size_t off=0;
  while(off<len) {
   size_t chunk=len-off;if(chunk>65536)chunk=65536;
   int resid=(int)chunk;
   rc=vn_rdwr(UIO_WRITE,vp,(caddr_t)(uintptr_t)(data+off),(int)chunk,(off_t)off,UIO_SYSSPACE,IO_NOAUTH,vfs_context_ucred(ctx),&resid,vfs_context_proc(ctx));
-  if(rc||resid){IOLog("PongOverlay: write %s @%zu failed rc=%d resid=%d\n",path,off,rc,resid);break;}
+  if(rc||resid){IOLog("PongOverlay: write %s @%zu failed rc=%d resid=%d\n",path,off,rc,resid);if(!rc)rc=EIO;break;}
   off+=chunk;
  }
  struct vnode_attr va;VATTR_INIT(&va);VATTR_SET(&va,va_uid,0);VATTR_SET(&va,va_gid,0);VATTR_SET(&va,va_mode,0755);
  (void)vnode_setattr(vp,&va,ctx);
  vnode_close(vp,FWRITE,ctx);
  IOLog("PongOverlay: staged %s (%zu B) rc=%d\n",path,len,rc);
+ return rc;
 }
 void pong_stage_boot_overlay(void) {
  vfs_context_t ctx=vfs_context_kernel();vnode_t vp=NULLVP;
  if(vnode_open("/System/Library/LaunchDaemons/dev.unixnu.pong.wifi-bootstrap.plist",FREAD,0,0,&vp,ctx)==0) {
   vnode_close(vp,FREAD,ctx);return;
  }
- pong_write_overlay_file("/pong/wifi-bootstrap",kPongOverlayWifiBootstrap,sizeof(kPongOverlayWifiBootstrap));
- pong_write_overlay_file("/pong/libpong-ui18.dylib",kPongOverlayUiDylib,sizeof(kPongOverlayUiDylib));
+ /* OS (/) is mounted MNT_RDONLY; Data (/private/var) is already mounted RW
+  * and contains /private/var/pong from build-ipados18.py. */
+ int r1=pong_write_overlay_file("/private/var/pong/wifi-bootstrap",kPongOverlayWifiBootstrap,sizeof(kPongOverlayWifiBootstrap));
+ int r2=pong_write_overlay_file("/private/var/pong/libpong-ui18.dylib",kPongOverlayUiDylib,sizeof(kPongOverlayUiDylib));
+ if(r1==0 && r2==0) {
+  pong_boot_overlay_active=1;
+  IOLog("PongOverlay: active on /private/var/pong\n");
+ }
 }
 #else
 void pong_stage_boot_overlay(void) {}

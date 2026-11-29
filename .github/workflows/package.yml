@@ -962,9 +962,10 @@ jobs:
           # Patch the prelinked kernel and payload image for liuqin 8-core boot:
           #   1. Disable AppleARMCPU matching (<string>cpu</string> -> <string>xpu</string>)
           #      so PongArmCpu claims the 8-core cluster without stalling at boot.
-          #   2. Set UEFI boot menu timeout = 0 for immediate auto-boot.
+          #   2. NOP _PE_create_console's verbose gate so boot logs always display on screen.
+          #   3. Set UEFI boot menu timeout = 0 for immediate auto-boot.
           python3 - "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}" <<'PY'
-          import sys
+          import struct, sys
           from pathlib import Path
 
           work = Path(sys.argv[1])
@@ -975,14 +976,62 @@ jobs:
           new_cpu = old_cpu[:-len(b'<string>cpu</string>')] + b'<string>xpu</string>'
           assert len(old_cpu) == len(new_cpu)
 
+          # Locate _PE_create_console+0x1ac (cbz w0, ...) inside kernel.macho via Mach-O symtab.
+          km_path = work / 'kernel/kernel.macho'
+          km = bytearray(km_path.read_bytes())
+          ncmds = struct.unpack_from('<I', km, 16)[0]
+          off = 32
+          segs = []
+          symtab = None
+          for _ in range(ncmds):
+              cmd, sz = struct.unpack_from('<II', km, off)
+              if cmd == 0x19:
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', km, off + 24)
+                  segs.append((vmaddr, vmsize, fileoff, filesize))
+              elif cmd == 2:
+                  symtab = struct.unpack_from('<4I', km, off + 8)
+              off += sz
+          if symtab is None:
+              raise SystemExit('kernel.macho: LC_SYMTAB missing')
+          symoff, nsyms, stroff, strsize = symtab
+          pe_va = None
+          for i in range(nsyms):
+              strx, _t, _s, _d, nval = struct.unpack_from('<IBBHQ', km, symoff + i * 16)
+              if strx < strsize:
+                  end = km.find(b'\x00', stroff + strx)
+                  if km[stroff + strx:end] == b'_PE_create_console':
+                      pe_va = nval
+                      break
+          if pe_va is None:
+              raise SystemExit('kernel.macho: _PE_create_console symbol not found')
+          pe_fo = None
+          for vm, _vs, fo, fs in segs:
+              if vm <= pe_va < vm + fs:
+                  pe_fo = fo + (pe_va - vm)
+                  break
+          if pe_fo is None:
+              raise SystemExit(f'kernel.macho: _PE_create_console va {pe_va:#x} unmapped')
+          cbz_fo = pe_fo + 0x1ac
+          if struct.unpack_from('<I', km, cbz_fo)[0] != 0x340002c0:
+              raise SystemExit(f'kernel.macho: unexpected insn at _PE_create_console+0x1ac: {struct.unpack_from("<I", km, cbz_fo)[0]:#010x}')
+          orig_hdr = bytes(km[:4096])
+
           for rel in ('kernel/kernel.macho', 'payload/payload.img'):
               p = work / rel
-              b = p.read_bytes()
+              b = bytearray(p.read_bytes())
               n = b.count(old_cpu)
               if n != 1:
                   raise SystemExit(f'{rel}: expected 1 AppleARMCPU cpu match, found {n}')
-              p.write_bytes(b.replace(old_cpu, new_cpu, 1))
-              print(f'patched AppleARMCPU cpu->xpu in {rel}')
+              idx = b.index(old_cpu)
+              b[idx:idx + len(old_cpu)] = new_cpu
+              kbase = 0 if rel == 'kernel/kernel.macho' else b.find(orig_hdr)
+              if kbase < 0:
+                  raise SystemExit(f'{rel}: kernel.macho header not found')
+              if struct.unpack_from('<I', b, kbase + cbz_fo)[0] != 0x340002c0:
+                  raise SystemExit(f'{rel}: _PE_create_console+0x1ac mismatch')
+              struct.pack_into('<I', b, kbase + cbz_fo, 0xd503201f)
+              p.write_bytes(b)
+              print(f'patched AppleARMCPU cpu->xpu and _PE_create_console verbose NOP in {rel}')
 
           payload = work / 'payload/payload.img'
           pb = payload.read_bytes()

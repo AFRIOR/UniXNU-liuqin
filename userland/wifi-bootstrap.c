@@ -201,7 +201,7 @@ int main(int argc,char **argv) {
     // services103 (manager deadline, despite en0 and completed scans).
     // The separate worker has its own deadline, so it cannot stall boot.
     pid_t configuration=0;
-    char *child[]={"/pong/wifi-bootstrap","--configure-only",NULL};
+    char *child[]={argv[0],"--configure-only",NULL};
     int spawned=posix_spawn(&configuration,child[0],NULL,NULL,child,environ);
     fprintf(stderr,"Pong Wi-Fi bootstrap: native SC worker spawn=%d before manager reconnect\n",spawned);
 

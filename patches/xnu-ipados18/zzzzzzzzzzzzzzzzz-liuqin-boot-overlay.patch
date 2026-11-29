@@ -1,6 +1,22 @@
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -7857,6 +7857,8 @@
+@@ -5986,6 +5986,15 @@
+ 	lck_mtx_unlock(&exec_inject_lock);
+ 	int error = sysctl_io_string(req, conf, sizeof(conf), 0, &changed);
+ 	if (error == 0 && changed) {
++		extern int pong_boot_overlay_active;
++		static const char old_ui[] = "/pong/libpong-ui18.dylib ";
++		if (pong_boot_overlay_active &&
++		    strncmp(conf, old_ui, sizeof(old_ui) - 1) == 0) {
++			char rewritten[sizeof(exec_inject_conf)];
++			snprintf(rewritten, sizeof(rewritten), "/private/var%s", conf);
++			strlcpy(conf, rewritten, sizeof(conf));
++			printf("PongOverlay: exec_inject redirected to /private/var/pong/libpong-ui18.dylib\n");
++		}
+ 		lck_mtx_lock(&exec_inject_lock);
+ 		strlcpy(exec_inject_conf, conf, sizeof(exec_inject_conf));
+ 		lck_mtx_unlock(&exec_inject_lock);
+@@ -7859,6 +7868,8 @@
  	if (PE_parse_boot_argn("pong_init_path", pong_init_path, sizeof(pong_init_path))) {
  		if (strcmp(pong_init_path, "/pong/init") != 0)
  			panic("Unsupported Pong init path");

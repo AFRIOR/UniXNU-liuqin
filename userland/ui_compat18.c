@@ -2046,15 +2046,19 @@ __attribute__((constructor)) static void pong_ui18_start(void)
     (void)dup2(2,1);setvbuf(stdout,NULL,_IONBF,0);setvbuf(stderr,NULL,_IONBF,0);
     fprintf(stderr,"Pong iPadOS18 adapter: %s (22H374)\n",name);
     if(!strcmp(name,"wifid")) {
-        if(access("/pong/wifi-bootstrap",X_OK)==0 &&
-           access("/System/Library/LaunchDaemons/dev.unixnu.pong.wifi-bootstrap.plist",F_OK)!=0) {
-            pid_t pid=0;
-            char prog[]="/pong/wifi-bootstrap";
-            char path_env[]="PATH=/usr/bin:/bin:/usr/sbin:/sbin";
-            char *argv[]={prog,NULL};
-            char *envp[]={path_env,NULL};
-            int rc=posix_spawn(&pid,prog,NULL,NULL,argv,envp);
-            fprintf(stderr,"Pong Wi-Fi: spawned /pong/wifi-bootstrap from wifid rc=%d pid=%d\n",rc,(int)pid);
+        if(access("/System/Library/LaunchDaemons/dev.unixnu.pong.wifi-bootstrap.plist",F_OK)!=0) {
+            const char *wb=access("/pong/wifi-bootstrap",X_OK)==0?"/pong/wifi-bootstrap":
+                (access("/private/var/pong/wifi-bootstrap",X_OK)==0?"/private/var/pong/wifi-bootstrap":NULL);
+            if(wb) {
+                pid_t pid=0;
+                char prog[64];
+                strlcpy(prog,wb,sizeof(prog));
+                char path_env[]="PATH=/usr/bin:/bin:/usr/sbin:/sbin";
+                char *argv[]={prog,NULL};
+                char *envp[]={path_env,NULL};
+                int rc=posix_spawn(&pid,prog,NULL,NULL,argv,envp);
+                fprintf(stderr,"Pong Wi-Fi: spawned %s from wifid rc=%d pid=%d\n",prog,rc,(int)pid);
+            }
         }
         if(boot_option("pong_boot_snapshot=1"))pong_boot_snapshot_start(name);
         return;
