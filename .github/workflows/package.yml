@@ -352,6 +352,25 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: upload-userdata/
+      # The 19.8 GiB userdata cannot come down through the artifact API from this
+      # network (direct to the Azure blob runs at tens of KB/s, and the CN mirrors
+      # only proxy github.com). Publishing the already-encrypted parts as release
+      # assets puts them on the release CDN instead, which the mirrors do cover.
+      - name: publish the userdata parts as release assets
+        if: steps.userland.outputs.staged == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="userdata-${GITHUB_RUN_ID}"
+          gh release create "$tag" -R "${GITHUB_REPOSITORY}" \
+            -t "liuqin userdata ${GITHUB_RUN_ID}" \
+            -n "Encrypted userdata parts for run ${GITHUB_RUN_ID}; password LIUQIN_ARTIFACT_PASSWORD." \
+            --latest=false || true
+          for f in upload-userdata/*.7z; do
+            gh release upload "$tag" "$f" -R "${GITHUB_REPOSITORY}" --clobber
+            echo "published $(basename "$f")"
+          done
       - uses: actions/upload-artifact@v4
         # Always, so the package job has one shape to read either way: the file is
         # absent when nothing was staged.
