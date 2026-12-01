@@ -85,7 +85,10 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  # contents: write is needed by the userdata job's "publish the userdata parts
+  # as release assets" step: the artifact API is unreachable from the CN mirrors,
+  # so the encrypted parts go out as release assets instead.
+  contents: write
 
 concurrency:
   group: package-${{ github.ref }}
