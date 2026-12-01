@@ -209,13 +209,13 @@ chip_id = "0x8010"
 #   * The same table agrees with fastboot's partition-size for all 34 partitions above
 #     userdata, byte for byte, and entries 13 and 24 of gpt_both4.bin are boot_a and
 #     vendor_boot_a, the sde14 and sde25 the 2026-11-12 adb session recorded.
-# first_lba = 0x2A1600 (1 MiB aligned); last_lba = 0x2A1600 + 0x1A72DFB - 1.
-first_lba = 0x2A1600
-last_lba = 0x1D143FA
+# first_lba = 0x1ADF400 (1 MiB aligned); last_lba = 0x2A1600 + 0x1A72DFB - 1.
+first_lba = 0x1ADF400
+last_lba = 0x3ADF3F8
 lba_bytes = 4096
 # The node the install scripts expect userdata to resolve to: this tablet numbers it
 # 35 (LUN 0 has 35 partitions), where pong numbers it 13.
-device = "/dev/block/sda35"
+device = "/dev/block/sda36"
 # The windows of the userdata image are the OS and SystemOS disk images of the IPSW, in
 # that order; the OS profile lists them ([userdata] windows of
 # os-profiles/ipados-18.7.10-22H374/profile.toml), because they are the profile's

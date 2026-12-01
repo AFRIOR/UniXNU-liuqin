@@ -51,8 +51,11 @@ static bool gTransportAttempted;
 enum : uint64_t {
   // Liuqin LUN0 GPT entry "userdata" (board.toml [userdata], 0x2A1600..0x1D143FA,
   // verified against stock gpt_both0.bin and fastboot partition-size:userdata).
-  kPongUserdataFirst4k = 0x2a1600ULL,
-  kPongUserdataLast4k = 0x1d143faULL,
+  // liuqin keeps Android's userdata untouched and installs into the reserved
+  // "unixnu" slot, renamed to "userdata" in the GPT. These are that slot's
+  // 4 KiB LBAs (entry 35 of the LUN 0 table, 128.000 GiB).
+  kPongUserdataFirst4k = 0x1adf400ULL,
+  kPongUserdataLast4k = 0x3adf3f8ULL,
   kRootLogicalBlock = 512,
 };
 struct RootDiskWindow {
