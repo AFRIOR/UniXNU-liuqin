@@ -613,7 +613,11 @@ extern "C" bool pong_ufs_transport_start(IOService *provider) {
     {"OS", "Pong OS root", "EFI PART", 512},
     {"SystemOS", "Pong SystemOS", "NXSB", 32},
 #if XNU_PONG_UFS_DATA
-    {"Data", "Pong persistent Data", "EFI PART", 512},
+    // The CI-built userdata image publishes Data as a raw APFS container
+    // (NXSB at offset 32), the same shape as OS and SystemOS, not as a GPT
+    // disk. Requiring "EFI PART" here rejected the window and left init with no
+    // separate writable /private/var.
+    {"Data", "Pong persistent Data", "NXSB", 32},
 #endif
   };
   gRootWindowCount = 0;
