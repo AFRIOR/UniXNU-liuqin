@@ -370,10 +370,21 @@ jobs:
             -t "liuqin userdata ${GITHUB_RUN_ID}" \
             -n "Encrypted userdata parts for run ${GITHUB_RUN_ID}; password LIUQIN_ARTIFACT_PASSWORD." \
             --latest=false || true
+          # A release asset must be smaller than 2 GiB, and the parts here are up
+          # to 8 GiB, so each one is split into <2 GiB chunks first. The split is
+          # a plain byte cut: reassemble with `cat`, then decrypt with 7z.
+          mkdir -p split
           for f in upload-userdata/*.7z; do
-            gh release upload "$tag" "$f" -R "${GITHUB_REPOSITORY}" --clobber
-            echo "published $(basename "$f")"
+            base="$(basename "$f")"
+            split -b 1900M -d -a 3 "$f" "split/${base}.chunk."
           done
+          ls -l split | head
+          for f in split/*; do
+            gh release upload "$tag" "$f" -R "${GITHUB_REPOSITORY}" --clobber
+            echo "published $(basename "$f") ($(stat -c%s "$f") bytes)"
+          done
+          ( cd split && sha256sum * > SHA256SUMS )
+          gh release upload "$tag" split/SHA256SUMS -R "${GITHUB_REPOSITORY}" --clobber
       - uses: actions/upload-artifact@v4
         # Always, so the package job has one shape to read either way: the file is
         # absent when nothing was staged.
