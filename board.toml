@@ -181,9 +181,12 @@ kernel_args = [
   "pong_buttons=1",
   "pong_init_path=/pong/init",
   "pong_build=ipados18-22H374",
-  "pong_gpu_scanout=0",
-  "pong_gpu_pool_mib=0",
-  "pong_metal_global=0",
+  # 1 publishes the GPU scanout path (drivers/PongAdreno/PongAdrenoScanout.cpp);
+  # 0 keeps the software framebuffer.
+  "pong_gpu_scanout=1",
+  # GPU memory pool. 0 leaves the pool at its minimum; 128 gives Metal room.
+  "pong_gpu_pool_mib=128",
+  "pong_metal_global=1",
   "pong_gpu_lock_max=1",
   "pong_usb=0",
   "pong_usb_mux=0",

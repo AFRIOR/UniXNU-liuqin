@@ -659,6 +659,22 @@ jobs:
           # release the touch step verified; the Wi-Fi build embeds them in the kernel, which
           # leaves CI only encrypted.
           python3 device/scripts/stage-liuqin-wifi-firmware.py "${RUNNER_TEMP}/touch-stock/fw/wlan" "${RUNNER_TEMP}/liuqin-wifi"
+          # Adreno 730 firmware for drivers/PongAdreno. build-pong-adreno-platform.py
+          # embeds these five files as C arrays (scripts/pong_paths.py reads
+          # PONG_ADRENO_FIRMWARE), and CONFIG_XNU_PONG_ADRENO_PLATFORM links the result.
+          # They are liuqin's own signed blobs, taken from the vendor firmware partition.
+          adreno="${RUNNER_TEMP}/touch-stock/fw/adreno730"
+          if [ -d "$adreno" ]; then
+            test -f "$adreno/gmu_gen70000.bin"
+            test -f "$adreno/a730_sqe.fw"
+            test -f "$adreno/a730_zap.mdt"
+            test -f "$adreno/a730_zap.b01"
+            test -f "$adreno/a730_zap.b02"
+            printf 'PONG_ADRENO_FIRMWARE=%s\n' "$adreno" >> "$GITHUB_ENV"
+            echo "Adreno 730 firmware staged: $(ls "$adreno" | wc -l) files"
+          else
+            echo "::warning::stock release has no fw/adreno730/: the kernel carries no GPU firmware"
+          fi
           {
             printf 'PONG_SHENG_ROOT=%s\n' "$PONG_SHENG_ROOT"
             printf 'PONG_WIFI_SHARED=%s\n' "$PONG_WIFI_SHARED"
