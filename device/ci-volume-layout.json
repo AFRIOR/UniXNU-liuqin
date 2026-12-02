@@ -1,0 +1,13 @@
+{
+  "ci_placeholder": false,
+  "note": "Volume UUIDs of the userdata image currently installed on this tablet (built by run 46627055952, flashed to the unixnu slot). Committed so a kernel rebuild does not depend on that run's artifact still being inside its one-day retention window: scripts/build-ipados18-pong-macos.py compiles these into XNU_OWNER_ROOT/DATA/CACHE_VOLUME_UUID, and a mismatch leaves SystemOS/Data unmounted (init then reports 'no separate writable Data volume'). Regenerate only when the tablet's userdata image is replaced.",
+  "os": {
+    "uuid": "B07DF049-7AD9-47B5-9F8F-9EE728056398"
+  },
+  "systemos": {
+    "uuid": "1AA3A46B-E2F6-4FEF-942B-E2A59BE730A2"
+  },
+  "data": {
+    "uuid": "E419B730-944A-4AA4-872C-F37011D7B142"
+  }
+}
