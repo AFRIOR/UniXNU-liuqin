@@ -160,7 +160,10 @@ kernel_args = [
   "fb_threads=1",
   "fb_filter=0",
   "pong_ram_banks=0",
-  "pong_cpu_policy=0",
+  # 0 disables the EPSS votes and leaves the CPU at its lowest OPP, which
+  # makes the software-rendered UI stutter. 2 holds the highest allowed
+  # non-boost request per domain (the driver's own default).
+  "pong_cpu_policy=2",
   "applog=0",
   "pong_software_keybag=1",
   "pong_display=1",

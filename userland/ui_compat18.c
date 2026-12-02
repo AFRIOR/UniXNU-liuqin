@@ -2018,7 +2018,11 @@ __attribute__((constructor)) static void pong_ui18_start(void)
     if(!name)return;
     if(!strcmp(name,"InputUI")) {
         char product[32]={};size_t length=sizeof(product);
-        if(!sysctlbyname("hw.product",product,&length,NULL,0) && !strcmp(product,"iPhone17,1"))
+        /* This board presents as iPad7,11, so the original iPhone17,1-only gate
+         * never fired and the keyboard kept an unusable keyplane. The phone
+         * layout is what InputUI needs regardless of the presented idiom. */
+        if(!sysctlbyname("hw.product",product,&length,NULL,0) &&
+           (!strcmp(product,"iPhone17,1") || !strcmp(product,"iPad7,11")))
             _dyld_register_func_for_add_image(keyboard_phone_image);
         return; // Do not import SpringBoard/status-bar/container hooks here.
     }
