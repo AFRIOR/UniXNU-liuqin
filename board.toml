@@ -150,6 +150,9 @@ kernel_args = [
   "pong_adsp=2",
   # 1 starts the QCA6490 worker (CONFIG_XNU_PONG_WIFI): PCIe0 link, MHI, ath11k, firmware from the kernel.
   "pong_wifi=1",
+  # 6 suppresses the per-frame/per-beacon IOLog the shared ath11k code emits at
+  # level 6; 7 (the default) prints everything again.
+  "pong_wifi_log_below=6",
   "pong_audio=0",
   "pong_ufs_readwrite=1",
   "launchd_unsecure_cache=1",
@@ -157,7 +160,9 @@ kernel_args = [
   "dyld_flags=0x8",
   "launchd_rd=md0",
   "pong_backlight=1",
-  "fb_threads=1",
+  # fb_threads=N (1..8) scales a frame with N processors: 3 ms per frame at 3,
+  # 9-10 ms at 1. The driver default is 3; this board had pinned it to 1.
+  "fb_threads=3",
   "fb_filter=0",
   "pong_ram_banks=0",
   # 0 disables the EPSS votes and leaves the CPU at its lowest OPP, which

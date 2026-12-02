@@ -58,7 +58,12 @@ uint8_t *arenaVa; uint64_t tablePa,msiPa; uint64_t cbOffset;
 unsigned pcieCap,msiCap; volatile uint32_t stopped,wake; bool dmaOwned,hostMmioReady;
 uint64_t initDeadline;
 uint64_t now() {uint64_t ns=0;absolutetime_to_nanoseconds(mach_absolute_time(),&ns);return ns/1000000;}
-void log(int level,const char *s) {if(level<7)IOLog("PongWifi[%d]: %s\n",level,s);}
+/* Boot-arg pong_wifi_log_below=N prints only levels below N (default 7, i.e.
+ * everything). The shared ath11k code reports every frame and beacon at
+ * level 6, the same level as the one-time bring-up lines, so on a busy link
+ * IOLog turns into a per-packet cost. The board sets 6. */
+static uint32_t gLogBelow=7;
+void log(int level,const char *s) {if(level<gLogBelow)IOLog("PongWifi[%d]: %s\n",level,s);}
 bool fail(const char *s) {log(3,s);return false;}
 void clean(void *p,size_t n) {uintptr_t a=reinterpret_cast<uintptr_t>(p)&~uintptr_t(63),e=reinterpret_cast<uintptr_t>(p)+n;for(;a<e;a+=64)__asm__ volatile("dc civac,%0"::"r"(a):"memory");__asm__ volatile("dsb sy":::"memory");}
 bool wait(Window &w,size_t o,uint32_t mask,uint32_t value,unsigned ms) {uint64_t end=now()+ms;do {if((w.r(o)&mask)==value)return true;IOSleep(1);}while(now()<end);return false;}
@@ -598,6 +603,7 @@ extern "C" void native_wifi_logf(int level,const char *fmt,...) {char line[256];
 extern "C" void pong_wifi_start_optional(void) {
  pong_rpmh_init();
  uint32_t enabled=0;if(!PE_parse_boot_argn("pong_wifi",&enabled,sizeof enabled)||enabled!=1)return;
+ PE_parse_boot_argn("pong_wifi_log_below",&gLogBelow,sizeof gLogBelow);
  static uint32_t started;if(__atomic_exchange_n(&started,1,__ATOMIC_ACQ_REL))return;
  // These network classes are linked into the native kernel, not loaded as a
  // separate kext. Register their metaclasses before publishing any service.
